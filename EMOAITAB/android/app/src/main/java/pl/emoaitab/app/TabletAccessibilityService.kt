@@ -130,6 +130,7 @@ class TabletAccessibilityService : AccessibilityService() {
             return container?.performAction(if (action == "results_up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
         }
         val target = when (action) {
+            "close_ad_panel" -> all.firstOrNull { it.isClickable && it.contentDescription?.toString() in listOf("Zamknij panel reklamy", "Close ad panel") }
             "close_miniplayer" -> all.firstOrNull { it.isClickable && it.contentDescription?.toString() in listOf("Zamknij zminimalizowany odtwarzacz", "Close miniplayer", "Close mini player") }
             "fullscreen" -> all.firstOrNull { it.isClickable && it.contentDescription?.toString() in listOf("Otwórz pełny ekran", "Pełny ekran", "Enter full screen", "Full screen") }
             "skip_ad" -> if (youtubeState().optBoolean("ad")) all.firstOrNull { YouTubePolicy.skipButton(it.contentDescription?.toString().orEmpty()) || YouTubePolicy.skipButton(it.text?.toString().orEmpty()) } else null
