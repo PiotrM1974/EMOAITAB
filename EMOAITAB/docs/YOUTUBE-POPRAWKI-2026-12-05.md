@@ -34,3 +34,9 @@ Diagnostyka debug: mode=youtube, natural_end=true + end_test=true dla naturalneg
 ## Wynik testu reklamy
 
 Test na tablecie 2026-12-05: observed_ad=true, skip_actions=1, po akcji ad=false i odtwarzanie właściwego filmu „WARSZAWA — spacer po Stolicy Polski” na pełnym ekranie. Naciśnięcie wykonał lokalny nadzór ISKRY, bez ręcznego klikania testera. Pomijane są tylko reklamy z widocznym przyciskiem; reklamy bez przycisku trzeba odczekać.
+
+## Muzyka — 2026-12-05
+
+Polecenia „puść/włącz/odtwórz muzykę…” wymuszają jako pierwszy krok search_youtube. AI wybiera utwór z rzeczywistych wyników, a nie uruchamia tylko poprzedni ekran aplikacji. Dla tej intencji list_apps/open_app są niedozwolone; instrukcje narzędzi obejmują muzykę i teledyski. Samo odtworzenie nie obiecuje playlist ani działania w tle.
+
+Test debug mode=youtube_ai używa rzeczywistego API i dokładnego polecenia „Puść muzykę relaksującą”, sprawdza flagę uruchomienia, pełny ekran i wznowienie. Tymczasowe logi diagnostyczne usunięto po analizie; klient API nie zapisuje logów.
