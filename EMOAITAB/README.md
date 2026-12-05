@@ -9,8 +9,13 @@ Samodzielna wersja ISKRY przygotowywana do instalacji na Samsung Galaxy Tab A9.
 - w godzinach ciszy AI wybiera wyłącznie mimikę, bez głosu, napisu, powiadomienia i efektów;
 - rozmowa głosowa aktywuje się lokalnie wyłącznie po słowie „ISKRA”;
 - analizuje obraz tylko po jawnym poleceniu lub potwierdzeniu użytkownika;
-- klucz OpenAI jest wpisywany w ustawieniach i przechowywany po stronie prywatnej usługi, poza APK.
+- klucz OpenAI jest przechowywany na tablecie w szyfrowanym magazynie Android Keystore; aplikacja łączy się bezpośrednio z OpenAI;
+- aktualizacje APK można przesyłać z przeglądarki innego komputera w tym samym Wi-Fi, przez opcję w ukrytym menu.
 
 ## Stan
 
-Plan i wymagania: [PLAN.md](PLAN.md) oraz [PLAN-WDROZENIA.md](PLAN-WDROZENIA.md). Bieżące wyniki i ograniczenia: [docs/POSTEP.md](docs/POSTEP.md). Istnieje kompilacja debug APK; sprawdzenie na fizycznym A9 i podpisany wariant instalacyjny pozostają do wykonania.
+Wersja debug 0.2.0 (2) działa na fizycznym Galaxy Tab A9. Przesłanie aktualizacji przez Wi-Fi i zgodność SHA-256 zainstalowanego APK potwierdzono 2026-12-05. Cały projekt nadal nie spełnia wszystkich założeń — patrz [audyt](docs/AUDYT-2026-12-05.md).
+
+- [Aktualizowanie przez Wi-Fi](docs/AKTUALIZACJE-WIFI.md)
+- [Przejęcie projektu przez Codex na innym komputerze](docs/CODEX-PRZEJECIE.md)
+- Historyczne plany: [PLAN.md](PLAN.md), [PLAN-WDROZENIA.md](PLAN-WDROZENIA.md). Nowsze decyzje w instrukcji przejęcia zastępują nieaktualne założenia tych planów.
