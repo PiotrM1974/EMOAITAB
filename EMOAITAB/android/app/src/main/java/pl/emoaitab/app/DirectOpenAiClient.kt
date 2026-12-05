@@ -7,7 +7,7 @@ import java.io.IOException
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-class DirectOpenAiClient(private val context: Context, private val tabletTools: TabletTools? = null, private val rememberConversation: Boolean = false) {
+class DirectOpenAiClient(private val context: Context, private val tabletTools: TabletTools? = null, private val rememberConversation: Boolean = false, private val toolDiagnostic: ((String) -> Unit)? = null) {
     fun ask(text: String, image: String?, purpose: String, quiet: Boolean): JSONObject {
         if (tabletTools != null && image == null && purpose != "resident_greeting") LocalCommands.execute(text, tabletTools)?.let { return it }
         val face = VoiceIdentity.current()
@@ -100,6 +100,7 @@ class DirectOpenAiClient(private val context: Context, private val tabletTools: 
                     input.put(item)
                     val toolName = item.getString("name")
                     if (toolName == "leave_message" || toolName == "read_person_messages") privateTurn = true
+                    toolDiagnostic?.invoke("call:$toolName")
                     val result = runCatching {
                         require(purpose != "resident_greeting")
                         require(!musicRequest || toolName !in listOf("open_app", "list_apps")) { "use_youtube_search_and_play" }
@@ -117,7 +118,9 @@ class DirectOpenAiClient(private val context: Context, private val tabletTools: 
                                 (tabletTools ?: throw IOException("tablet_tools_unavailable")).execute(toolName, args, item.getString("call_id"))
                             }
                         }
-                    }.getOrElse {
+                    }.getOrElse { failure ->
+                        val code = failure.message?.takeIf { it.matches(Regex("[a-z_]{1,80}")) } ?: failure.javaClass.simpleName
+                        toolDiagnostic?.invoke("failure:$toolName:$code")
                         JSONObject().put("ok", false).put("tool", toolName).put("error", "tool_unavailable_or_invalid_arguments").put("action", "Explain failure; do not claim success. For camera check permission, foreground app and camera availability.") }
                     if (toolName in listOf("introduce_yourself", "play_youtube_result") && result.optBoolean("ok")) return result.getJSONObject("response").also { answer -> mapsPresentation?.let { answer.put("maps_presentation_id", it) } }
                     if (result.optBoolean("ok") && result.has("presentation_id")) mapsPresentation = result.getLong("presentation_id")
