@@ -66,6 +66,11 @@ class SettingsActivity : Activity() {
             text = "Włącz odbiór klucza przez USB (5 minut)"
             setOnClickListener { startReceiver() }
         })
+        content.addView(label("Autostart: wybierz ISKRĘ jako ekran główny Androida. Uruchomi się po starcie i odblokowaniu tabletu."))
+        content.addView(Button(this).apply {
+            text = "Autostart / wybór ekranu głównego"
+            setOnClickListener { startActivity(android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+        })
         content.addView(Button(this).apply { text = "Wróć do ISKRY"; setOnClickListener { finish() } })
         setContentView(ScrollView(this).apply { addView(content) })
         startReceiver()
