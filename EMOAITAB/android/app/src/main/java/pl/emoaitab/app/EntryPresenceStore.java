@@ -172,6 +172,29 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
         }
     }
 
+    /** Explicitly confirmed duplicate; retains target face, transfers voice and historical events. */
+    public synchronized void mergePersonInto(String sourceId, String targetId) {
+        requireId(sourceId, "sourceId"); requireId(targetId, "targetId");
+        if (sourceId.equals(targetId)) throw new IllegalArgumentException("Same person");
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!exists(db, "people", "person_id", targetId)) throw new IllegalArgumentException("Unknown target");
+            if (!exists(db, "people", "person_id", sourceId)) { db.setTransactionSuccessful(); return; }
+            try (Cursor voices = db.rawQuery("SELECT encrypted_voice FROM people WHERE person_id=?", new String[]{sourceId})) {
+                if (voices.moveToFirst() && !voices.isNull(0)) {
+                    ContentValues voice = new ContentValues(); voice.put("encrypted_voice", voices.getBlob(0));
+                    if (db.update("people", voice, "person_id=? AND encrypted_voice IS NULL", new String[]{targetId}) != 1)
+                        throw new IllegalStateException("Both profiles have voices; resolve explicitly before merging");
+                }
+            }
+            ContentValues target = new ContentValues(); target.put("person_id", targetId);
+            db.update("entry_events", target, "person_id=?", new String[]{sourceId});
+            db.delete("people", "person_id=?", new String[]{sourceId});
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
     private static ContentValues presenceValues(EntryTransition.Presence presence) {
         ContentValues values = new ContentValues();
         values.put("presence", presence.name());
