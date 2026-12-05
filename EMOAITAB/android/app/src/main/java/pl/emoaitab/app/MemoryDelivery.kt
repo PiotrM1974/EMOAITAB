@@ -16,5 +16,5 @@ object MemoryDelivery {
         if (VoiceIdentity.currentName() != null && VoiceIdentity.personId != personId) { consent = false; return }
         consent = System.currentTimeMillis() < offeredUntil && Regex("^(tak[.!]?|(?:tak[, ]+)?(?:odczytaj|przeczytaj)( wiadomości)?[.!]?)$", RegexOption.IGNORE_CASE).matches(text.trim())
     }
-    fun authorized(id: String) = consent && id == personId && id == visibleId && System.currentTimeMillis() < offeredUntil && System.currentTimeMillis() - seenAt < 5000
+    fun authorized(id: String) = ConversationFace.active && consent && id == personId && id == visibleId && System.currentTimeMillis() < offeredUntil && System.currentTimeMillis() - seenAt < 5000
 }
