@@ -7,11 +7,89 @@ import android.os.Bundle
 /** Debug-only checks. Never exports the API key, audio, profiles or camera frames. */
 class DiagnosticsInstrumentation : Instrumentation() {
     private var mode: String? = null
-    override fun onCreate(arguments: Bundle?) { mode = arguments?.getString("mode"); super.onCreate(arguments); start() }
+    private var mergeFrom = ""
+    private var mergeTo = ""
+    override fun onCreate(arguments: Bundle?) { mode = arguments?.getString("mode"); mergeFrom = arguments?.getString("from").orEmpty(); mergeTo = arguments?.getString("to").orEmpty(); super.onCreate(arguments); start() }
     override fun onStart() {
         val results = Bundle()
         fun check(name: String, run: () -> String) {
             results.putString(name, runCatching(run).getOrElse { "FAIL: " + it.javaClass.simpleName + " " + it.message.orEmpty().take(100) })
+        }
+        if (mode == "merge_profiles") {
+            check("merge") {
+                require(mergeFrom.isNotBlank() && mergeTo.isNotBlank() && mergeFrom != mergeTo)
+                ConversationFace.end(targetContext)
+                EntryPresenceStore(targetContext).use { store ->
+                    val source = store.people.single { it.displayName == mergeFrom }
+                    val target = store.people.single { it.displayName == mergeTo }
+                    val sourceVoice = store.voiceProfiles.any { it.personId == source.personId }
+                    val targetVoice = store.voiceProfiles.any { it.personId == target.personId }
+                    require(!(sourceVoice && targetVoice)) { "Two voice profiles require explicit resolution" }
+                    val moved = LocalAgenda(targetContext).use { it.transferRecipient(source.personId, target.personId) }
+                    store.mergePersonInto(source.personId, target.personId)
+                    require(store.people.none { it.personId == source.personId })
+                    require(store.people.single { it.personId == target.personId }.embedding != null)
+                    if (sourceVoice || targetVoice) require(store.voiceProfiles.any { it.personId == target.personId })
+                    "OK transferred_items=$moved voice_preserved=${sourceVoice || targetVoice} face_preserved=true"
+                }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "face_match") {
+            check("profiles") { EntryPresenceStore(targetContext).use { store -> store.people.joinToString("; ") { "name=" + it.displayName + ", hasFace=" + (it.embedding != null) } } }
+            check("live_match") {
+                val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                targetContext.stopService(android.content.Intent(targetContext, DoorPresenceService::class.java))
+                Thread.sleep(800)
+                val rotation = activity.windowManager.defaultDisplay.rotation * 90
+                val data = FrontCameraCapture.capture(targetContext, rotation)
+                val bytes = android.util.Base64.decode(data.substringAfter("base64,"), android.util.Base64.NO_WRAP)
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                try {
+                    LocalFaceEngine(targetContext).use { engine ->
+                        val faces = engine.detect(bitmap)
+                        if (faces.size != 1) "face_count=" + faces.size
+                        else {
+                            val vector = engine.embedding(bitmap, faces[0])
+                            EntryPresenceStore(targetContext).use { store ->
+                                "face_count=1 scores=" + store.people.filter { it.embedding != null }.map { person ->
+                                    person.displayName to vector.indices.sumOf { (vector[it] * person.embedding!![it]).toDouble() }
+                                }.sortedByDescending { it.second }.joinToString { it.first + ":" + String.format(java.util.Locale.US, "%.3f", it.second) }
+                            }
+                        }
+                    }
+                } finally { bitmap.recycle(); bytes.fill(0) }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "conversation") {
+            check("conversation_identity_boundaries") {
+                ConversationFace.end(targetContext)
+                VoiceIdentity.set(null, null)
+                val previous = ConversationFace.epoch
+                ConversationFace.observe(previous, "test", "TEST")
+                require(ConversationFace.current() == null)
+                val epoch = ConversationFace.begin()
+                ConversationFace.observe(previous, "stale", "STALE")
+                require(ConversationFace.current() == null)
+                ConversationFace.observe(epoch, "test", "TEST")
+                require(ConversationFace.current()?.id == "test")
+                require(!MemoryDelivery.authorized("test"))
+                ConversationFace.offered("test")
+                MemoryDelivery.confirm("tak")
+                require(MemoryDelivery.authorized("test"))
+                ConversationFace.observe(epoch, "other", "OTHER")
+                require(!MemoryDelivery.authorized("test") && !MemoryDelivery.authorized("other"))
+                ConversationFace.end(targetContext)
+                require(ConversationFace.current() == null && !MemoryDelivery.authorized("test"))
+                val next = ConversationFace.begin()
+                require(next != epoch)
+                ConversationFace.observe(epoch, "test", "TEST")
+                require(ConversationFace.current() == null)
+                ConversationFace.end(targetContext)
+                "OK idle blocked; stale frames blocked; consent scoped to face; session end clears identity"
+            }
+            finish(Activity.RESULT_OK, results); return
         }
         if (mode == "face_performance") {
             check("face_inference_and_close") {
