@@ -1,6 +1,8 @@
 # Przejęcie EMOAITAB przez Codex
 
-Najnowsza wersja **0.5.0 (7)**: [odsłuch OpenAI i usuwanie wpisów](ODSLUCH-I-USUWANIE-0.5.0.md). Użytkownik zatwierdził płatną transkrypcję dźwięku aktywnych poleceń, po ISKRA i w oknie kontynuacji. Nie wysyłać czuwania ani nauki głosu. Jeden AudioRecord, NS/AEC, bufor w RAM z granicą wywołania, gpt-4o-transcribe/pl. Test prawdziwej wypowiedzi użytkownik potwierdził. Usuwanie notatek/wydarzeń zweryfikowane rzeczywistym AI na osobnej bazie, wraz z wyłączeniem przypomnień.
+Najnowsza wersja **0.6.0 (8)**: [Mapy, rozmówca i koszty, status testów oraz otwarte problemy](MAPY-I-KOSZTY-0.6.0.md). Głos ma pierwszeństwo przed twarzą w ustalaniu rozmówcy; stare wymaganie personalizacji wyłącznie z twarzy nie obowiązuje. Nie uznawać numerów linii ani pełnej tabeli godzin za zweryfikowane bez nowych testów.
+
+Poprzednia wersja **0.5.0 (7)**: [odsłuch OpenAI i usuwanie wpisów](ODSLUCH-I-USUWANIE-0.5.0.md). Użytkownik zatwierdził płatną transkrypcję dźwięku aktywnych poleceń, po ISKRA i w oknie kontynuacji. Nie wysyłać czuwania ani nauki głosu. Jeden AudioRecord, NS/AEC, bufor w RAM z granicą wywołania, gpt-4o-transcribe/pl. Test prawdziwej wypowiedzi użytkownik potwierdził. Usuwanie notatek/wydarzeń zweryfikowane rzeczywistym AI na osobnej bazie, wraz z wyłączeniem przypomnień.
 
 Poprzednia wersja: **0.4.0 (versionCode 5)**. [Rozpoznawanie rozmówcy i test przedniej kamery](ROZMOWCA-0.4.0.md) zastępuje założenia o obserwacji drzwi. Powitania przy wejściu usunięte z działania. Rozpoznawanie aktywne tylko podczas rozmowy; personalizacja z lokalnego wyniku twarzy. Test z użytkownikiem potwierdzony: rozpoznanie przednią kamerą po około 1.4–1.5 s, poprawny wołacz w odpowiedzi. Dwa wcześniejsze profile tej samej osoby powodowały konflikt — połączono je za zgodą użytkownika, bez obniżania progów. Szczegóły w raporcie 0.4.0.
 
