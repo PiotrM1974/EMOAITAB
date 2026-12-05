@@ -538,14 +538,25 @@ class MainActivity : Activity() {
                     }) {
                         webView.evaluateJavascript("window.onIskraSpeechEnd?.();", null)
                         if (!completedPlayback) result?.optLong("maps_presentation_id", -1)?.takeIf { it >= 0 }?.let { MapsNavigator.finish(this, it, 0) }
-                        if (result?.optBoolean("resume_youtube_after_speech") == true) YouTubePlayback.resume(this)
-                        resumeVoiceListener(followUp = completedPlayback && !(YouTubePlayback.active && !YouTubePlayback.paused))
+                        if (result?.optBoolean("resume_youtube_after_speech") == true) resumeYoutubeAfterSpeech()
+                        else resumeVoiceListener(followUp = completedPlayback && !(YouTubePlayback.active && !YouTubePlayback.paused))
                     }
                 } else resumeVoiceListener()
             } else if (ok && result?.optBoolean("resume_youtube_after_speech") == true) {
-                YouTubePlayback.resume(this)
+                resumeYoutubeAfterSpeech()
             }
         }
+    }
+
+    private fun resumeYoutubeAfterSpeech() {
+        // Ads can collapse fullscreen while TTS is speaking. Restore the player before resuming.
+        Thread {
+            val resumed = runCatching { YouTubeNavigator(this).control("resume").optBoolean("ok") }.getOrDefault(false)
+            runOnUiThread {
+                if (!resumed && !isDestroyed) openAiVoice.speak("Nie udało mi się wznowić odtwarzacza.", "neutral") { resumeVoiceListener() }
+                else resumeVoiceListener(followUp = false)
+            }
+        }.start()
     }
 
     private fun resumeVoiceListener(followUp: Boolean = false) {
