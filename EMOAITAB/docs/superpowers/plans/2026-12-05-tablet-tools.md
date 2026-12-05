@@ -29,7 +29,7 @@
 - [x] Add FrontCameraCapture and TabletTools, connect MainActivity and replace vision regex with tool selection.
 - [x] Extend client tool loop with capability instructions, actual image inputs, error results and bounded calls.
 - [x] Build, run JS/Java tests and native debug checks; install and verify version.
-- [ ] Update handoff docs and sync scoped files to GitHub.
+- [x] Update handoff docs and sync scoped files to GitHub.
 
 ## Accepted scope additions and ledger
 
