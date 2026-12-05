@@ -13,8 +13,8 @@ object MemoryDelivery {
     }
     fun offer(id: String) { personId = id; consent = false; offeredUntil = System.currentTimeMillis() + 120000 }
     fun confirm(text: String) {
-        if (VoiceIdentity.currentName() != null && VoiceIdentity.personId != personId) { consent = false; return }
+        if (VoiceIdentity.current()?.id != personId || personId == null) { consent = false; return }
         consent = System.currentTimeMillis() < offeredUntil && Regex("^(tak[.!]?|(?:tak[, ]+)?(?:odczytaj|przeczytaj)( wiadomości)?[.!]?)$", RegexOption.IGNORE_CASE).matches(text.trim())
     }
-    fun authorized(id: String) = ConversationFace.active && consent && id == personId && id == visibleId && System.currentTimeMillis() < offeredUntil && System.currentTimeMillis() - seenAt < 5000
+    fun authorized(id: String) = ConversationFace.active && consent && id == personId && ConversationIdentityPolicy.canReadPrivate(VoiceIdentity.current()?.id, visibleId, id) && System.currentTimeMillis() < offeredUntil && System.currentTimeMillis() - seenAt < 5000
 }
