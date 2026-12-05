@@ -4,7 +4,7 @@
 
 - Repozytorium: projekt nadrzędny `AI w pudełku`.
 - Rewizja: `277b5a3`.
-- Oryginalny projekt: `PiotrM1974/EMOAI`, `main` przy ostatniej kontroli: `f1b15c3de1634d2157fbc5e95ab1c7040cee949d` (2026-12-05). Commit dodaje do ustawień limity i ważność automatycznych wiadomości. Ta automatyczna funkcja pozostaje wyłączona w EMOAITAB zgodnie z wymogiem braku spontanicznych reakcji; niezależna zmiana nie wymaga przeniesienia.
+- Oryginalny projekt: `PiotrM1974/EMOAI`, `main` przy ostatniej kontroli: `1d4b8c4557b5e97dfb076933b224bc8e18863929` (2026-12-05, „Make AI the only voice of ISKRA”). Commit usuwa gotowe odpowiedzi trybu demonstracyjnego i wzmacnia charakter oraz zasady odpowiedzi AI. Te poprawki zostały przeniesione: tabletowy podgląd nie podaje gotowych odpowiedzi, a prompt EMOAITAB zachowuje nową osobowość z dodatkową ochroną tożsamości i obrazów. Przycisk mikrofonu i spontaniczna mowa z oryginalnego symulatora nie zostały przeniesione, bo dla tabletu wybrano aktywację wyłącznie lokalnym słowem „ISKRA” oraz usunięcie przycisku rozmowy.
 - Referencyjny pakiet Android z osobnego projektu: Gradle 8.13, AGP 8.13.2, Kotlin 2.2.20, JDK 21, JVM 17, Android SDK 36, Build Tools 35.0.0, `minSdk 28` i `targetSdk 35`. To istniejące narzędzia z innego projektu, a nie zatwierdzona konfiguracja EMOAITAB.
 - Pierwszy pomiar `node --test` w tym zadaniu wykazał 17 zaliczonych i 3 niezaliczone, gdy testy oczekiwały nieobecnego jeszcze `simulator/public/storage.mjs`. Bieżący pomiar nadrzędnego repozytorium z 2026-12-05 wyniósł 26/26. Moduły ustawień, trwałego zapisu i testy odzyskiwania zostały następnie skopiowane do EMOAITAB.
 - Stan roboczy repozytorium zawiera niezapisane zmiany innych plików. Zachować je w całości. Praca EMOAITAB pozostaje w katalogu `EMOAITAB`.
@@ -39,5 +39,7 @@
 ## Uwagi operacyjne
 
 - Kod i stan repozytorium sprawdzono 2026-12-05. `styles.css`, `effects.mjs`, `preferences.mjs`, `storage.mjs`, `home.mjs`, `behavior.mjs` i `iskra.json` są zgodne hashami źródło→kopia. `index.html` i `app.mjs` zostały dostosowane do tabletu i mają odrębne skróty.
+- Po bazowym porównaniu sprawdzono commit `1d4b8c4`; poprawki tekstu demonstracyjnego, nazwy „Podgląd” i zasad osobowości AI wdrożono. Aktualizacje przycisku mikrofonu, skrótu spacji i spontanicznej wypowiedzi świadomie odrzucono, ponieważ naruszałyby regułę aktywacji ISKRA.
 - Ostatni pomiar testów bazowych wyniósł 26/26. Katalog nadrzędny zawiera niezapisane zmiany. Bieżące źródła należy kopiować według ich SHA-256, bez przenoszenia pozostałych zmian projektu nadrzędnego.
 - Przed kompilacją Androida może być potrzebna zgoda użytkownika na pobranie Gradle albo zależności, jeśli istniejąca instalacja lokalna nie zawiera wymaganych plików.
+

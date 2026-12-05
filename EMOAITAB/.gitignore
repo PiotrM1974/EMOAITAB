@@ -11,7 +11,9 @@ coverage/
 dist/
 .build-test/
 android/.gradle/
+android/.gradle-home/
 android/local.properties
 android/**/build/
 Thumbs.db
 .DS_Store
+

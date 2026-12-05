@@ -4,13 +4,15 @@
 
 **Status: zakończone.** Stan źródeł i SHA-256 zapisano w `BAZA-ISKRY.md`. Rewizja bazowa nadrzędnego repozytorium to `277b5a3`. Najnowszy test bazowy uruchomiony 2026-12-05 poleceniem `node --test` zakończył się wynikiem 26/26 zaliczonych.
 
-**GitHub.** Repozytorium `PiotrM1974/EMOAITAB` ma na `main` plan wdrożenia i poprzedni stan kodu; nowy serwis, README oraz aktualizacja tego dziennika czekają na synchronizację. Oryginalny projekt `PiotrM1974/EMOAI` sprawdzono ponownie w commicie `f1b15c3de1634d2157fbc5e95ab1c7040cee949d`. Zmiana dotyczy limitów automatycznych wiadomości, więc nie przeniosłem jej do trybu, który ma milczeć bez „ISKRA” lub wejścia domownika.
+**GitHub.** Repozytorium `PiotrM1974/EMOAITAB` było zsynchronizowane do commita `4b503b0f2f2649520e0194aea4fc1bda45929284`; ostatnie zmiany i wynik builda czekają na synchronizację. Oryginalny projekt `PiotrM1974/EMOAI` sprawdzono ponownie w commicie `1d4b8c4557b5e97dfb076933b224bc8e18863929`. Przeniosłem nową politykę AI-only, poprawki tekstu interfejsu i osobowość modelu; przycisk mikrofonu, skrót klawiaturowy i spontaniczną mowę pozostawiłem wyłączone zgodnie z wymaganiami EMOAITAB.
 
 ## T01 — niezależny APK i tryb Demo
 
 **Status: w realizacji.** Skopiowano kontrakt ISKRY, stronę, style, animacje, efekty, ustawienia, trwały zapis, salon i reguły zachowania. Przeniesiono też najnowsze poprawki arkusza stylów dla panelu ustawień oraz wydłużenia efektu śmiechu. Dodałem szkielet aplikacji Android z lokalnymi zasobami WebView, odrębnym identyfikatorem pakietu i ikoną. Strona tabletowa nie ma przycisku ani skrótu głosowego, nie pobiera obrazu i nie dzwoni do tras symulatora. Dodałem jawne działanie „Pokaż przedmiot”.
 
-**Weryfikacja: ZALICZONE** — `node --test EMOAITAB/tests/*.test.mjs`: 30/30. `node --check` dla skopiowanych modułów JS i parsowanie manifestu oraz ikony XML: bez błędów. Testy obejmują 21 przeniesionych przypadków ISKRY i 9 reguł bezpieczeństwa/UI. **NIEWYKONANE** — Gradle nie skompilował APK; lokalne SDK 36, JDK 21 i Gradle 8.13 nie mają wtyczek Android Gradle Plugin 8.13.2 ani Kotlin Android 2.2.20. Oczekuję na zgodę na download zależności z Google Maven, Maven Central i Gradle Plugin Portal. Instalacja SDK, Gradle, pluginów ani modeli nie została wykonana.
+**Weryfikacja: BUILD DEBUG ZALICZONY** — po zgodzie na pobranie wtyczek Android Gradle 8.13.2 i Kotlin 2.2.20 skompilowano APK przez Gradle 8.13, JDK 21 i SDK 36. Package `pl.emoaitab.app`, `minSdk 28`, `targetSdk 35`; 2 568 652 bajty; SHA-256 `23201F987DA4551C90D0061530FEFDEA35167F241991024D636F9985D85311F5`. Podpis debugowy zweryfikowany `apksigner` (APK Signature Scheme v2). Build zawiera najnowsze przeniesione poprawki oryginalnego EMOAI. APK nadaje się do instalacji testowej; build wymaga `android.overridePathCheck=true`, bo katalog nadrzędny zawiera polski znak. Ostrzeżenie dotyczy eksperymentalnej opcji AGP. Nie instalowano na A9; build debug nie jest podpisem wydaniowym.
+
+**Weryfikacja JS** — `node --check` dla ostatnio zmienionych modułów i parsowanie manifestu XML: bez błędów. Wcześniejszy stan miał 30/30 testów Node oraz 22 asercje Java dla reguł wejścia. Po zmianach z ostatniego commita oryginalnego EMOAI zestaw testów nie był ponownie uruchamiany.
 
 **Zachowanie tabletowe.** Wyłączyłem spontaniczne głosowe zaczepki i automatyczne wypowiedzi o wiadomościach. Zostaną dostępne tylko za zgodą po haśle „ISKRA” albo jako powitanie po wejściu domownika.
 
@@ -29,3 +31,4 @@ Dodano też jednorazowe zdjęcie przedmiotu przez Android Camera2. Użytkownik k
 ## Kolejne zadania
 
 T01 wymaga jeszcze zgody na pobranie pluginów Android Gradle i kompilacji kontrolnej. T02 wymaga weryfikacji HTTP/TLS na hoście oraz próby camera flow. T03–T10 pozostają otwarte: Realtime/audio i lokalne słowo aktywujące ISKRA, lokalne rozpoznawanie osób, profile domowników, sterowanie wejściem, przekazywanie reakcji AI do mimiki, twarde egzekwowanie ciszy, instalacyjny APK oraz próba na A9. Do rozpoznawania nazwanych osób i mowy offline mogą być wymagane dodatkowe biblioteki i modele; przed ich pobraniem poproszę osobno o zgodę.
+
