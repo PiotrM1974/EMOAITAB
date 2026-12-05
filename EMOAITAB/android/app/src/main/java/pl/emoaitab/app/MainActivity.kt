@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private var enrollmentName: String? = null
     private var enrollmentAttempts = 0
     private val enrollmentVectors = mutableListOf<FloatArray>()
-    private val enrollmentHandler = Handler(mainLooper)
+    private val enrollmentHandler by lazy { Handler(mainLooper) }
 
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
@@ -574,3 +574,4 @@ class MainActivity : Activity() {
         const val ENROLLMENT_MAX_ATTEMPTS = 10
     }
 }
+
