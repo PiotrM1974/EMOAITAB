@@ -46,6 +46,8 @@ class DoorPresenceService : Service() {
     private var reader: ImageReader? = null
     private var lastFrameAt = 0L
     private var closed = false
+    private var candidateId: String? = null
+    private var candidateFrames = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -92,7 +94,7 @@ class DoorPresenceService : Service() {
         val characteristics = manager.getCameraCharacteristics(cameraId)
         val sizes = characteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(android.graphics.ImageFormat.YUV_420_888)?.toList().orEmpty()
-        val size = sizes.filter { it.width <= 1920 && it.height <= 1080 }
+        val size = sizes.filter { it.width <= 1280 && it.height <= 720 }
             .maxByOrNull { it.width * it.height } ?: sizes.minByOrNull { it.width * it.height } ?: run { stopSelf(); return }
         val output = ImageReader.newInstance(size.width, size.height, android.graphics.ImageFormat.YUV_420_888, 3)
         reader = output
@@ -140,14 +142,22 @@ class DoorPresenceService : Service() {
         try {
             val people = store?.people.orEmpty().filter { it.embedding != null }
             val active = mutableSetOf<String>()
-            for (face in engine?.detect(bitmap).orEmpty()) {
+            val faces = engine?.detect(bitmap).orEmpty()
+            var visibleId: String? = null
+            var visibleName = ""
+            for (face in faces) {
                 if (face.width < 42f) continue
                 val vector = engine?.embedding(bitmap, face) ?: continue
-                val match = people.mapNotNull { person ->
+                val ranked = people.mapNotNull { person ->
                     val profile = person.embedding ?: return@mapNotNull null
                     val score = cosine(vector, profile)
-                    if (score >= MATCH_THRESHOLD) person to score else null
-                }.maxByOrNull { it.second }?.first ?: continue
+                    person to score
+                }.sortedByDescending { it.second }
+                val best = ranked.firstOrNull() ?: continue
+                if (best.second < MATCH_THRESHOLD) continue
+                if (ranked.size > 1 && best.second - ranked[1].second < 0.08) continue
+                val match = best.first
+                if (faces.size == 1) { visibleId = match.personId; visibleName = match.displayName }
                 val centerX = (face.x + face.width / 2) / bitmap.width
                 val centerY = (face.y + face.height / 2) / bitmap.height
                 val track = findTrack(match.personId, centerX, centerY) ?: Track(UUID.randomUUID().toString(), match.personId, centerX, centerY, SystemClock.elapsedRealtime()).also {
@@ -161,6 +171,10 @@ class DoorPresenceService : Service() {
                 val crossing = classifier.observe(track.id, signedDoorDistance.toDouble(), face.confidence.toDouble(), track.lastSeenMs)
                 if (crossing != null) recordCrossing(match.personId, match.displayName, crossing)
             }
+            if (visibleId != null && visibleId == candidateId) candidateFrames++ else { candidateId = visibleId; candidateFrames = if (visibleId == null) 0 else 1 }
+            sendBroadcast(Intent(ACTION_PERSON_VISIBLE).setPackage(packageName)
+                .putExtra("personId", if (candidateFrames >= 3) visibleId else "")
+                .putExtra("displayName", if (candidateFrames >= 3) visibleName else ""))
             val expired = tracks.values.filter { SystemClock.elapsedRealtime() - it.lastSeenMs > TRACK_TTL_MS }.map { it.id }
             expired.forEach { id -> classifier.forgetTrack(id); tracks.remove(id) }
         } finally { bitmap.recycle() }
@@ -237,9 +251,10 @@ class DoorPresenceService : Service() {
     companion object {
         const val ACTION_START = "pl.emoaitab.app.presence.START"
         const val ACTION_PERSON_ENTERED = "pl.emoaitab.app.presence.ENTRY"
+        const val ACTION_PERSON_VISIBLE = "pl.emoaitab.app.presence.VISIBLE"
         private const val CHANNEL_ID = "emoaitab-door-presence"
         private const val NOTIFICATION_ID = 4212
-        private const val FRAME_INTERVAL_MS = 850L
+        private const val FRAME_INTERVAL_MS = 250L
         private const val TRACK_TTL_MS = 2500L
         private const val TRACK_DISTANCE = 0.24
         private const val DOOR_LINE_Y = 0.62f
