@@ -32,10 +32,10 @@ export class Conversation {
     }
     this.onCaption(result.text, false);
     if (["neutral", "curious", "happy", "surprised", "annoyed", "sad", "sleepy", "dizzy"].includes(result.expression)) {
-      this.onAction("set_face_expression", JSON.stringify({ expression: result.expression, duration_ms: 2600 }), "ai-expression");
+      this.onAction("set_face_expression", JSON.stringify({ expression: result.expression, duration_ms: 8000 }), "ai-expression");
     }
-    if (["flower", "laugh", "music", "sleep", "wake", "celebrate", "stars", "professor"].includes(result.visualEffect)) {
-      this.onAction("set_face_effect", JSON.stringify({ effect: result.visualEffect }), "ai-visual-effect");
+    if (["news", "flower", "laugh", "music", "sleep", "wake", "celebrate", "stars", "professor", "weather-sun", "weather-clouds", "weather-rain", "weather-wind", "weather-storm", "weather-snow", "weather-mixed"].includes(result.visualEffect)) {
+      this.onAction("set_face_effect", JSON.stringify({ effect: result.visualEffect, preserveExpression: true }), "ai-visual-effect");
     }
     this.onState("idle");
   }
