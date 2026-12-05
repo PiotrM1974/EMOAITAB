@@ -63,6 +63,7 @@ class YouTubeNavigator(private val activity: Activity) {
             .put("ad_visible", state.optBoolean("ad")).put("response", response)
     }
     private fun ensureFullscreen(service: TabletAccessibilityService) {
+        if (ui { service.youtubeControl("close_ad_panel") }) Thread.sleep(400)
         repeat(3) {
             if (!service.youtubeState().optBoolean("fullscreen")) {
                 if (!ui { service.youtubeControl("fullscreen") }) {
