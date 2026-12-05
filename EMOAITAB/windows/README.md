@@ -3,8 +3,8 @@
 Uruchom **ISKRA-USB.cmd**. Nie wymaga instalacji. Korzysta z Windows PowerShell, WinForms oraz istniejącego ADB (PATH lub lokalne narzędzia projektu Gnomek).
 
 1. Podłącz A9 przez USB i zaakceptuj debugowanie USB na tablecie.
-2. Wybierz urządzenie i kliknij **Otwórz konfigurację na tablecie**.
-3. Przepisz sześciocyfrowy kod z tabletu. Wklej klucz OpenAI API w maskowane pole Windows.
+2. Wybierz urządzenie i kliknij **Uruchom ISKRĘ na tablecie**.
+3. Przytrzymaj oczy na tablecie przez 1,5 sekundy i wybierz **OpenAI / API**. Przepisz sześciocyfrowy kod z tabletu. Wklej klucz OpenAI API w maskowane pole Windows.
 4. Kliknij **Prześlij i zapisz na tablecie**. Poczekaj na potwierdzenie.
 5. Na tablecie wybierz **Wróć do ISKRY**. Można odłączyć komputer.
 
