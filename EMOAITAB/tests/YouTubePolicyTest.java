@@ -13,6 +13,10 @@ public class YouTubePolicyTest {
         float[] progress = YouTubePolicy.progress("1 minuta 2 sekundy z 3 minut 4 sekund");
         if (progress[0] != 62 || progress[1] != 184) throw new AssertionError("player timestamp");
         if (YouTubePolicy.progress("unavailable")[1] != -1) throw new AssertionError("unknown timestamp");
+        for (String request : new String[]{"Puść muzykę relaksującą", "Włącz mi muzykę do snu", "Odtwórz muzykę relaksacyjną", "Proszę, puść muzykę"})
+            if (!YouTubePolicy.musicRequest(request)) throw new AssertionError("music request: " + request);
+        for (String request : new String[]{"Nie puszczaj muzyki", "Co to jest muzyka relaksacyjna?", "Wyłącz muzykę", "Zapisz notatkę: puść muzykę"})
+            if (YouTubePolicy.musicRequest(request)) throw new AssertionError("not a playback request: " + request);
         System.out.println("YouTubePolicyTest OK");
     }
 }
