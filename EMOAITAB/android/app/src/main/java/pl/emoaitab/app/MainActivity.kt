@@ -533,9 +533,11 @@ class MainActivity : Activity() {
                         webView.evaluateJavascript("window.onEmoAiResponse?.(${payload});window.onIskraSpeechStart?.();", null)
                     }, canPlay = { recipient.isEmpty() || MemoryDelivery.authorized(recipient) }, onComplete = {
                         completedPlayback = true
+                        result?.optLong("maps_presentation_id", -1)?.takeIf { it >= 0 }?.let { MapsNavigator.finish(this, it) }
                         result?.optJSONArray("message_ids")?.let { ids -> LocalAgenda(this).use { store -> for (i in 0 until ids.length()) store.mark(ids.getString(i), "delivered") } }
                     }) {
                         webView.evaluateJavascript("window.onIskraSpeechEnd?.();", null)
+                        if (!completedPlayback) result?.optLong("maps_presentation_id", -1)?.takeIf { it >= 0 }?.let { MapsNavigator.finish(this, it, 0) }
                         resumeVoiceListener(followUp = completedPlayback)
                     }
                 } else resumeVoiceListener()
