@@ -249,6 +249,8 @@ class DoorPresenceService : Service() {
     }
 
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        val visible = ConversationFace.current()
+        writer.println("faceRecognized=${visible != null} visibleProfile=${visible?.name.orEmpty()}")
         writer.println("conversationActive=${ConversationFace.active} session=$conversationEpoch closed=$closed processing=${processing.get()} analyzedFrames=$analyzedFrames lastAnalysisMs=$lastAnalysisMs detectedFaces=$detectedFaces")
     }
 
