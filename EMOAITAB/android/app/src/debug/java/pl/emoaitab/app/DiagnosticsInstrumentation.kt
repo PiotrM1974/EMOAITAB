@@ -51,8 +51,13 @@ class DiagnosticsInstrumentation : Instrumentation() {
                 val deadline = android.os.SystemClock.elapsedRealtime() + 45000
                 while (TabletAccessibilityService.current == null && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250)
                 val service = TabletAccessibilityService.current ?: error("accessibility_not_bound")
+                val probe = YouTubeNavigator(activity).search("muzyka relaksacyjna")
+                results.putString("music_search", "query=muzyka relaksacyjna count=${probe.getJSONArray("results").length()}")
+                require(probe.optBoolean("ok")) { "music_search_empty_after_ads" }
                 val tools = TabletTools(activity, { error("No camera in media test") })
-                val answer = DirectOpenAiClient(targetContext, tools).ask("Puść muzykę relaksującą", null, "typed_question", false)
+                val trace = mutableListOf<String>()
+                val answer = DirectOpenAiClient(targetContext, tools, toolDiagnostic = { trace.add(it) }).ask("Puść muzykę relaksującą", null, "typed_question", false)
+                results.putString("youtube_ai_trace", trace.joinToString(" | "))
                 results.putString("youtube_ai_answer", answer.toString())
                 require(answer.optBoolean("resume_youtube_after_speech")) { "music_not_started" }
                 require(service.youtubeState().optBoolean("fullscreen")) { "music_not_fullscreen" }
