@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101114">
   <title>ISKRA — EMOAITAB</title>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/emo.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="emo.css">
 </head>
 <body>
   <main class="app-shell">
@@ -68,6 +68,7 @@
     <section id="settings-panel" class="settings-panel hidden" aria-label="Ustawienia ISKRY"><div class="settings-head"><div><span class="eyebrow">USTAWIENIA APLIKACJI</span><h2>EMOAITAB</h2></div><button id="settings-close" class="icon-button" aria-label="Zamknij ustawienia">×</button></div><label class="setting-row"><span>Cisza nocna od</span><input id="quiet-start" type="time" value="22:00"></label><label class="setting-row"><span>Cisza nocna do</span><input id="quiet-end" type="time" value="08:00"></label><label class="setting-row"><span>Krótkie napisy pod twarzą</span><input id="captions-enabled" type="checkbox" checked></label><div class="api-settings"><span id="api-key-status">Klucz OpenAI skonfigurujesz w bezpiecznych ustawieniach aplikacji.</span></div><section class="resident-settings"><h3>Domownicy przy wejściu</h3><p>Dodaj osobę do lokalnego rozpoznawania. Zdjęcia nie są zapisywane ani wysyłane.</p><div class="resident-form"><input id="resident-name" type="text" maxlength="80" placeholder="Imię domownika"><button id="resident-enroll" class="secondary-button" type="button">Dodaj twarz</button></div><div id="resident-status" role="status">Profile są przechowywane szyfrowane na tablecie.</div><div id="resident-list"></div></section><button id="reset-settings" class="secondary-button">Przywróć ustawienia początkowe</button></section>
     <output id="toast" class="toast" aria-live="polite"></output>
   </main>
-  <script type="module" src="/app.mjs"></script>
+  <script type="module" src="app.mjs"></script>
 </body>
 </html>
+
