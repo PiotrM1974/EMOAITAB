@@ -33,6 +33,7 @@ class VoiceEnrollmentActivity : Activity() {
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state); visible = true
+        ConversationFace.end(this)
         personId = intent.getStringExtra("personId").orEmpty()
         val name = intent.getStringExtra("name").orEmpty()
         voice = OpenAiVoice(applicationContext)
