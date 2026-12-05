@@ -48,3 +48,13 @@ Na rzeczywistym ekranie „muzyka relaksacyjna” reklama OpenArt zajmowała ca�
 Drugi potwierdzony problem: opis karty filmu zmienia się przy przewijaniu (np. znika „Wyświetl kanał”). Dopasowanie całego opisu prowadziło do video_result_no_longer_visible. Dopasowanie używa teraz dokładnego tytułu i czasu nagrania, odrzuca reklamy, wymaga jednej pasującej widocznej karty. Wyniki są deduplikowane tym samym kluczem. Test jednostkowy sprawdza zmianę metadanych i odrzucenie innego tytułu. Limit przewinięć wstecz obejmuje wszystkie zebrane strony.
 
 Po poprawkach wykonano dwa kolejne udane testy youtube_ai na tablecie: wyszukanie „muzyka relaksacyjna” zwróciło 5 wyników, następnie prawdziwe AI wykonało search_youtube -> play_youtube_result dla „Puść muzykę relaksującą”. Wybrany utwór „Flying” odtwarzał się na pełnym ekranie. Potwierdzono ponowne wyszukanie po wcześniejszym odtwarzaniu. YouTubePolicyTest i 35 testów Node przeszły. APK z poprawkami zainstalowano bez usuwania danych.
+
+## Reklama bez przycisku Pomiń i powrót z odpowiedzi głosowej
+
+Na zgłoszonym ekranie reklama była zatrzymana w małym odtwarzaczu z otwartym panelem reklamy. Wznowienie po TTS wymagało istniejącego pełnego ekranu i w przeciwnym razie wykonywało pauzę. MainActivity teraz ponownie doprowadza YouTube do pełnego ekranu przez YouTubeNavigator.control(resume), opcjonalnie zamyka dokładnie rozpoznany panel reklamy, a dopiero potem wznawia. Nasłuch kontynuacji nie jest uruchamiany w trakcie tej operacji. Brak przycisku Pomiń nie wywołuje pauzy; nadzór odtwarzania klika wyłącznie widoczny przycisk, a w innym przypadku pozwala reklamie grać.
+
+Test youtube_ai po poprawce celowo opuszcza pełny ekran przed wznowieniem; przywrócenie pełnego ekranu i odtwarzanie potwierdzone na tablecie. 35 testów Node przeszło.
+
+Autostart: BOOT_COMPLETED obsługuje AgendaReminderReceiver wyłącznie do odtworzenia przypomnień. Obecna wersja nie uruchamia automatycznie MainActivity ani nasłuchu po restarcie tabletu.
+
+Ponowny test rzeczywistej reklamy po poprawce wznowienia: observed_ad=true, skip_actions=1, następnie ad=false i odtwarzanie filmu na pełnym ekranie. Autostart dodano później — aktualny opis znajduje się w AUTOSTART.md.
