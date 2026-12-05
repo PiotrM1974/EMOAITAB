@@ -61,6 +61,18 @@ class DiagnosticsInstrumentation : Instrumentation() {
                 require(result.optBoolean("player_opened")) { "player_did_not_open" }
                 require(result.optBoolean("fullscreen")) { "player_not_fullscreen" }
                 runOnMainSync { YouTubePlayback.resume(activity) }
+                if (options.getString("ads_test") == "true") {
+                    val adDeadline = android.os.SystemClock.elapsedRealtime() + 90000
+                    var observedAd = false
+                    while (android.os.SystemClock.elapsedRealtime() < adDeadline) {
+                        val state = service.youtubeState()
+                        observedAd = observedAd || state.optBoolean("ad")
+                        if (YouTubePlayback.skippedAds > 0 && !state.optBoolean("ad") && state.optBoolean("player")) break
+                        Thread.sleep(250)
+                    }
+                    results.putString("youtube_ad_test", "observed_ad=$observedAd skip_actions=${YouTubePlayback.skippedAds} after=${service.youtubeState()}")
+                    require(YouTubePlayback.skippedAds > 0 && !service.youtubeState().optBoolean("ad")) { "ad_skip_not_confirmed" }
+                }
                 Thread.sleep(3000)
                 runOnMainSync { YouTubePlayback.onWake(activity) }
                 Thread.sleep(2000)
