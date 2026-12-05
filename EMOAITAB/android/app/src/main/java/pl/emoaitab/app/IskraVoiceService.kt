@@ -259,6 +259,10 @@ class IskraVoiceService : Service(), RecognitionListener {
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "error"))
     }
 
+    override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        writer.println("recognizerReady=${recognizer != null} speakerReady=$speakerReady questionPending=$questionPending awaitingQuestion=$awaitingQuestion followUp=${followUp.active(SystemClock.elapsedRealtime())} enrollmentActive=${voiceEnrollmentId != null} enrollmentListening=$enrollmentListening")
+    }
+
     override fun onDestroy() {
         speakerReady = false
         main.removeCallbacksAndMessages(null)
