@@ -45,7 +45,12 @@ class DoorPresenceService : Service() {
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
     private var lastFrameAt = 0L
-    private var closed = false
+    @Volatile private var closed = false
+    private var opening = false
+    private var cachedPeople = emptyList<EntryPresenceStore.PersonProfile>()
+    private var profilesLoadedAt = 0L
+    @Volatile private var analyzedFrames = 0L
+    @Volatile private var lastAnalysisMs = 0L
     private var candidateId: String? = null
     private var candidateFrames = 0
 
@@ -56,11 +61,12 @@ class DoorPresenceService : Service() {
         cameraThread = HandlerThread("emoaitab-door-camera").apply { start() }
         cameraHandler = Handler(cameraThread!!.looper)
         inference.execute {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             try {
                 val people = store?.people.orEmpty().filter { it.embedding != null }
                 if (people.isEmpty()) { stopSelf(); return@execute }
                 engine = LocalFaceEngine(applicationContext)
-                openDoorCamera()
+                cameraHandler?.post { if (!closed) runCatching { openDoorCamera() }.onFailure { opening = false; stopSelf() } }
             } catch (_: Exception) { stopSelf() }
         }
     }
@@ -85,12 +91,13 @@ class DoorPresenceService : Service() {
     }
 
     private fun openDoorCamera() {
+        if (closed) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { stopSelf(); return }
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         val cameraId = manager.cameraIdList.firstOrNull { id ->
             manager.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
                 android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
-        } ?: manager.cameraIdList.firstOrNull() ?: run { stopSelf(); return }
+        } ?: run { stopSelf(); return }
         val characteristics = manager.getCameraCharacteristics(cameraId)
         val sizes = characteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(android.graphics.ImageFormat.YUV_420_888)?.toList().orEmpty()
@@ -99,6 +106,7 @@ class DoorPresenceService : Service() {
         val output = ImageReader.newInstance(size.width, size.height, android.graphics.ImageFormat.YUV_420_888, 3)
         reader = output
         output.setOnImageAvailableListener({ source ->
+            if (closed) return@setOnImageAvailableListener
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAt < FRAME_INTERVAL_MS || !processing.compareAndSet(false, true)) {
                 source.acquireLatestImage()?.close()
@@ -108,16 +116,23 @@ class DoorPresenceService : Service() {
             if (image == null) { processing.set(false); return@setOnImageAvailableListener }
             lastFrameAt = now
             val frame = try { copyYuv(image) } finally { image.close() }
-            inference.execute {
-                try { processFrame(frame) } finally { processing.set(false) }
-            }
+            try { inference.execute {
+                val start = SystemClock.elapsedRealtime()
+                try { if (!closed) { processFrame(frame); analyzedFrames++ } }
+                catch (_: Exception) { if (!closed) android.util.Log.w("IskraPresence", "Frame analysis failed") }
+                finally { lastAnalysisMs = SystemClock.elapsedRealtime() - start; processing.set(false) }
+            } } catch (_: java.util.concurrent.RejectedExecutionException) { processing.set(false) }
         }, cameraHandler)
 
+        opening = true
         manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
             override fun onOpened(device: CameraDevice) {
+                opening = false
+                if (closed) { device.close(); cameraThread?.quitSafely(); return }
                 camera = device
                 device.createCaptureSession(listOf(output.surface), object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(configured: CameraCaptureSession) {
+                        if (closed) { configured.close(); return }
                         session = configured
                         val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                             addTarget(output.surface)
@@ -132,21 +147,25 @@ class DoorPresenceService : Service() {
                     override fun onConfigureFailed(session: CameraCaptureSession) { stopSelf() }
                 }, cameraHandler)
             }
-            override fun onDisconnected(device: CameraDevice) { device.close(); stopSelf() }
-            override fun onError(device: CameraDevice, error: Int) { device.close(); stopSelf() }
+            override fun onDisconnected(device: CameraDevice) { opening = false; device.close(); if(closed) cameraThread?.quitSafely() else stopSelf() }
+            override fun onError(device: CameraDevice, error: Int) { opening = false; device.close(); if(closed) cameraThread?.quitSafely() else stopSelf() }
         }, cameraHandler)
     }
 
     private fun processFrame(frame: YuvFrame) {
         val bitmap = frame.toBitmap()
         try {
-            val people = store?.people.orEmpty().filter { it.embedding != null }
+            if (SystemClock.elapsedRealtime() - profilesLoadedAt > 5000 || profilesLoadedAt == 0L) {
+                cachedPeople = store?.people.orEmpty().filter { it.embedding != null }
+                profilesLoadedAt = SystemClock.elapsedRealtime()
+            }
+            val people = cachedPeople
             val active = mutableSetOf<String>()
             val faces = engine?.detect(bitmap).orEmpty()
             var visibleId: String? = null
             var visibleName = ""
             for (face in faces) {
-                if (face.width < 42f) continue
+                if (face.width < 21f) continue
                 val vector = engine?.embedding(bitmap, face) ?: continue
                 val ranked = people.mapNotNull { person ->
                     val profile = person.embedding ?: return@mapNotNull null
@@ -218,8 +237,12 @@ class DoorPresenceService : Service() {
         val yRow: Int, val uRow: Int, val vRow: Int, val yPixel: Int, val uPixel: Int, val vPixel: Int
     ) {
         fun toBitmap(): Bitmap {
-            val pixels = IntArray(width * height)
-            for (row in 0 until height) for (column in 0 until width) {
+            val targetWidth = minOf(width, 640)
+            val targetHeight = (height * targetWidth / width).coerceAtLeast(1)
+            val pixels = IntArray(targetWidth * targetHeight)
+            for (targetRow in 0 until targetHeight) for (targetColumn in 0 until targetWidth) {
+                val row = targetRow * height / targetHeight
+                val column = targetColumn * width / targetWidth
                 val yy = (y[row * yRow + column * yPixel].toInt() and 0xff) - 16
                 val uv = (row / 2)
                 val uu = (u[uv * uRow + (column / 2) * uPixel].toInt() and 0xff) - 128
@@ -228,9 +251,9 @@ class DoorPresenceService : Service() {
                 val red = (luma + 1634 * vv).coerceIn(0, 262143)
                 val green = (luma - 833 * vv - 400 * uu).coerceIn(0, 262143)
                 val blue = (luma + 2066 * uu).coerceIn(0, 262143)
-                pixels[row * width + column] = Color.rgb((red shr 10).coerceIn(0, 255), (green shr 10).coerceIn(0, 255), (blue shr 10).coerceIn(0, 255))
+                pixels[targetRow * targetWidth + targetColumn] = Color.rgb((red shr 10).coerceIn(0, 255), (green shr 10).coerceIn(0, 255), (blue shr 10).coerceIn(0, 255))
             }
-            return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            return Bitmap.createBitmap(pixels, targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         }
     }
 
@@ -238,14 +261,18 @@ class DoorPresenceService : Service() {
 
     override fun onDestroy() {
         closed = true
-        session?.close()
-        camera?.close()
-        reader?.close()
-        cameraThread?.quitSafely()
-        runCatching { engine?.close() }
-        store?.close()
-        inference.shutdownNow()
+        cameraHandler?.post {
+            runCatching { session?.close() }; runCatching { camera?.close() }; runCatching { reader?.close() }
+            if (!opening) cameraThread?.quitSafely()
+        }
+        // Drain the single analysis worker before releasing its native ONNX sessions.
+        inference.execute { runCatching { engine?.close() }; runCatching { store?.close() } }
+        inference.shutdown()
         super.onDestroy()
+    }
+
+    override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        writer.println("closed=$closed processing=${processing.get()} analyzedFrames=$analyzedFrames lastAnalysisMs=$lastAnalysisMs")
     }
 
     companion object {
