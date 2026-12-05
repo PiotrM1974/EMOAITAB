@@ -17,14 +17,23 @@ class LocalFaceEngine(context: Context) : AutoCloseable {
     private val environment = OrtEnvironment.getEnvironment()
     private val yunet: OrtSession
     private val sface: OrtSession
+    private var closed = false
 
     init {
         val directory = File(context.noBackupFilesDir, "face-models").apply { mkdirs() }
-        yunet = environment.createSession(copyAsset(context, "face_detection_yunet_2023mar.onnx", directory).absolutePath, OrtSession.SessionOptions())
-        sface = environment.createSession(copyAsset(context, "face_recognition_sface_2021dec.onnx", directory).absolutePath, OrtSession.SessionOptions())
+        fun session(name: String): OrtSession = OrtSession.SessionOptions().use { options ->
+            options.setIntraOpNumThreads(2)
+            options.setInterOpNumThreads(1)
+            options.addConfigEntry("session.intra_op.allow_spinning", "0")
+            options.addConfigEntry("session.inter_op.allow_spinning", "0")
+            environment.createSession(copyAsset(context, name, directory).absolutePath, options)
+        }
+        yunet = session("face_detection_yunet_2023mar.onnx")
+        sface = try { session("face_recognition_sface_2021dec.onnx") } catch (error: Exception) { yunet.close(); throw error }
     }
 
-    fun detect(frame: Bitmap, threshold: Float = 0.82f): List<Face> {
+    @Synchronized fun detect(frame: Bitmap, threshold: Float = 0.82f): List<Face> {
+        check(!closed) { "Face engine closed" }
         val input = FloatArray(3 * INPUT_SIDE * INPUT_SIDE)
         // Keep the full tablet-camera frame geometry. YuNet has a fixed 640-square
         // tensor; we scale proportionally and pad the bottom/right as its reference does.
@@ -45,15 +54,14 @@ class LocalFaceEngine(context: Context) : AutoCloseable {
             }
         }
         val tensor = OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), longArrayOf(1, 3, INPUT_SIDE.toLong(), INPUT_SIDE.toLong()))
-        val outputs = yunet.run(mapOf(yunet.inputNames.first() to tensor))
-        tensor.close()
+        val outputs = tensor.use { yunet.run(mapOf(yunet.inputNames.first() to it)) }
         outputs.use { result ->
             val candidates = mutableListOf<Face>()
             for (stride in STRIDES) {
-                val cls = flatten(result["cls_$stride"].get().value)
-                val obj = flatten(result["obj_$stride"].get().value)
-                val boxes = flatten(result["bbox_$stride"].get().value)
-                val landmarks = flatten(result["kps_$stride"].get().value)
+                val cls = floats(result["cls_$stride"].get() as OnnxTensor)
+                val obj = floats(result["obj_$stride"].get() as OnnxTensor)
+                val boxes = floats(result["bbox_$stride"].get() as OnnxTensor)
+                val landmarks = floats(result["kps_$stride"].get() as OnnxTensor)
                 val columns = INPUT_SIDE / stride
                 val rows = INPUT_SIDE / stride
                 for (index in 0 until columns * rows) {
@@ -83,7 +91,8 @@ class LocalFaceEngine(context: Context) : AutoCloseable {
         }
     }
 
-    fun embedding(frame: Bitmap, face: Face): FloatArray {
+    @Synchronized fun embedding(frame: Bitmap, face: Face): FloatArray {
+        check(!closed) { "Face engine closed" }
         val aligned = align(frame, face.landmarks)
         val pixels = IntArray(aligned.width * aligned.height)
         aligned.getPixels(pixels, 0, aligned.width, 0, 0, aligned.width, aligned.height)
@@ -97,14 +106,15 @@ class LocalFaceEngine(context: Context) : AutoCloseable {
         }
         aligned.recycle()
         val tensor = OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), longArrayOf(1, 3, 112, 112))
-        val result = sface.run(mapOf(sface.inputNames.first() to tensor))
-        tensor.close()
-        val values = result.use { flatten(it[sface.outputNames.first()].get().value) }
+        val result = tensor.use { sface.run(mapOf(sface.inputNames.first() to it)) }
+        val values = result.use { floats(it[sface.outputNames.first()].get() as OnnxTensor) }
         val norm = sqrt(values.sumOf { it.toDouble() * it.toDouble() }).toFloat().coerceAtLeast(1e-8f)
         return FloatArray(values.size) { values[it] / norm }
     }
 
-    override fun close() {
+    @Synchronized override fun close() {
+        if (closed) return
+        closed = true
         yunet.close()
         sface.close()
     }
@@ -125,18 +135,9 @@ class LocalFaceEngine(context: Context) : AutoCloseable {
             return target
         }
 
-        private fun flatten(value: Any?): FloatArray {
-            val result = ArrayList<Float>()
-            fun walk(item: Any?) {
-                when (item) {
-                    is FloatArray -> item.forEach(result::add)
-                    is Array<*> -> item.forEach(::walk)
-                    is Number -> result.add(item.toFloat())
-                    else -> throw IllegalStateException("Unexpected ONNX tensor output")
-                }
-            }
-            walk(value)
-            return result.toFloatArray()
+        private fun floats(tensor: OnnxTensor): FloatArray {
+            val buffer = tensor.floatBuffer
+            return FloatArray(buffer.remaining()).also { buffer.get(it) }
         }
 
         private fun align(source: Bitmap, landmarks: Array<FloatArray>): Bitmap {
