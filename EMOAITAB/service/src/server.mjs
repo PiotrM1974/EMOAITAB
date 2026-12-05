@@ -1,6 +1,6 @@
-const DEFAULT_BODY_LIMIT = 8192;
+const DEFAULT_BODY_LIMIT = 2_500_000;
 
-export function createHandler({ pairing, keyStore, maxBodyBytes = DEFAULT_BODY_LIMIT }) {
+export function createHandler({ pairing, keyStore, ask = null, maxBodyBytes = DEFAULT_BODY_LIMIT }) {
   if (!pairing || !keyStore) throw new TypeError("pairing and keyStore are required");
 
   return async function handle(request, response) {
@@ -42,6 +42,26 @@ export function createHandler({ pairing, keyStore, maxBodyBytes = DEFAULT_BODY_L
         await keyStore.deleteOpenAiKey();
         response.writeHead(204);
         return response.end();
+      }
+      if (request.method === "POST" && path === "/v1/ask") {
+        if (typeof ask !== "function") return sendJson(response, 503, { error: "ai_unavailable" });
+        const body = await readJson(request, maxBodyBytes);
+        if (typeof body.text !== "string" || body.text.trim().length < 1 || body.text.length > 1000) throw httpError(400);
+        const purpose = body.purpose;
+        const hasImage = body.imageDataUrl !== undefined && body.imageDataUrl !== null;
+        if (purpose !== "typed_question" && purpose !== "object_question") throw httpError(400);
+        if ((purpose === "object_question") !== hasImage) throw httpError(400);
+        if (hasImage && (typeof body.imageDataUrl !== "string" || body.imageDataUrl.length > 2_000_000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.imageDataUrl))) throw httpError(400);
+        try {
+          const answer = await ask({ text: body.text.trim(), imageDataUrl: hasImage ? body.imageDataUrl : null });
+          if (!answer || typeof answer.text !== "string" || typeof answer.expression !== "string" || typeof answer.visualEffect !== "string") throw new Error("invalid AI response");
+          return sendJson(response, 200, answer);
+        } catch (error) {
+          const code = error?.publicCode;
+          if (code === "ai_not_configured") return sendJson(response, 503, { error: code });
+          if (code === "ai_rate_limited") return sendJson(response, 429, { error: code });
+          return sendJson(response, 502, { error: "ai_unavailable" });
+        }
       }
       return sendJson(response, 404, { error: "not_found" });
     } catch (error) {

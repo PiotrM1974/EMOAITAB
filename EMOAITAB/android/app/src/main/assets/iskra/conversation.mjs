@@ -23,6 +23,23 @@ export class Conversation {
     window.AndroidGateway.sendText(text.trim());
   }
 
+  receive(result) {
+    if (!result || typeof result !== "object") return;
+    if (!result.ok || typeof result.text !== "string") {
+      this.onState("offline");
+      this.onError("Nie udało się uzyskać odpowiedzi AI. Sprawdź połączenie z usługą.");
+      return;
+    }
+    this.onCaption(result.text, false);
+    if (["neutral", "curious", "happy", "surprised", "annoyed", "sad", "sleepy", "dizzy"].includes(result.expression)) {
+      this.onAction("set_face_expression", JSON.stringify({ expression: result.expression, duration_ms: 2600 }), "ai-expression");
+    }
+    if (["flower", "laugh", "music", "sleep", "wake", "celebrate", "stars", "professor"].includes(result.visualEffect)) {
+      this.onAction("set_face_effect", JSON.stringify({ effect: result.visualEffect }), "ai-visual-effect");
+    }
+    this.onState("idle");
+  }
+
   speakUnprompted() {
     throw new Error("Samodzielne wypowiedzi są wyłączone. Rozmowa zaczyna się po słowie ISKRA.");
   }
@@ -31,3 +48,5 @@ export class Conversation {
     this.channel = null;
   }
 }
+
+window.onEmoAiResponse = result => window.iskraConversation?.receive(result);

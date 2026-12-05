@@ -14,5 +14,8 @@ Run `npm start` from this directory. The process does not load an `.env` file an
 - `GET /v1/status` returns pairing and API-key configuration state.
 - `PUT /v1/openai-key` replaces the encrypted API key; `DELETE` removes it.
 - `DELETE /v1/devices/current` revokes the tablet token and removes the API key.
+- `POST /v1/ask` forwards an explicitly typed question or one explicitly requested object image to the OpenAI Responses API. Response storage is disabled (`store: false`); presence frames and continuous camera streams are not accepted.
 
-Responses use no-store headers. The service has no CORS endpoint and rejects plain HTTP by requiring TLS at the server. OpenAI Realtime transport is a later milestone; the presence camera and audio must not send data to this service until an explicit, policy-limited feature is implemented.
+The OpenAI model name can be set with `EMOAITAB_OPENAI_MODEL`; the current default follows the official [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) text and [image input](https://developers.openai.com/api/docs/guides/images-vision?api-mode=responses) examples. Structured output constrains the response to a short caption, a supported facial expression, and a whitelisted visual effect. `store:false` is used as documented in the [conversation state guide](https://developers.openai.com/api/docs/guides/conversation-state?api-mode=responses). API usage is billed separately from a ChatGPT subscription.
+
+Responses use no-store headers. The service has no CORS endpoint and rejects plain HTTP by requiring TLS at the server. OpenAI Realtime transport is a later milestone; audio and identity recognition are not implemented.
