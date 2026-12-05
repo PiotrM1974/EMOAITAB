@@ -76,7 +76,7 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
             "Jesteś ISKRĄ: figlarną, sympatyczną domową towarzyszką. Głos lekko kreskówkowy, żywy, z uśmiechem, zabawną intonacją i odrobiną teatralności. Bez piskliwości, krzyku i przesadnego tempa."
         val spoken = PolishSpeechText.normalize(text)
         // Only fixed device acknowledgements, never names, notes or private messages.
-        val cacheable = expression == "neutral" && (spoken == "Już jestem." || Regex("^(Głośność|Jasność|Poziom baterii): [0-9]{1,3} procent\\.$").matches(spoken))
+        val cacheable = expression == "neutral" && (spoken == "Już jestem." || spoken == LocalCommandPolicy.introduction(true) || spoken == LocalCommandPolicy.introduction(false) || Regex("^(Głośność|Jasność|Poziom baterii): [0-9]{1,3} procent\\.$").matches(spoken))
         if (cacheable) synchronized(localSpeechCache) { localSpeechCache[spoken]?.let { return it.copyOf() } }
         val body = JSONObject().put("model", "gpt-4o-mini-tts").put("voice", "marin").put("speed", 1.12)
             .put("input", spoken).put("response_format", "mp3")
