@@ -37,7 +37,7 @@ const effectDetails = {
   flower: { expression: "happy", duration: 1800, caption: "Kwiat za dotyk. Tak, przyjmuję komplementy." },
   laugh: { expression: "happy", duration: 3100, caption: "Ha! Dobra, ten żart dostaje ode mnie punkty." },
   music: { expression: "happy", duration: 2200, caption: "O, muzyka! Już wystukuję rytm pikselami." },
-  news: { expression: "surprised", duration: 2200, caption: "Mam świeży temat i własne zdanie. Sprawdźmy fakty." },
+  news: { expression: "surprised", duration: 8000, caption: "Mam świeży temat i własne zdanie. Sprawdźmy fakty." },
   sleep: { expression: "sleepy", duration: 4200, caption: "Dobranoc. Gaszę oczy na chwilę. 🌙" },
   wake: { expression: "surprised", duration: 1800, caption: "Dzień dobry! Już, już — oczy uruchomione." },
   celebrate: { expression: "happy", duration: 2300, caption: "Jest powód do świętowania! Odpalam fajerwerki." },
@@ -54,14 +54,14 @@ const effectDetails = {
 };
 let effectTimer = null;
 let effectGeneration = 0;
-function triggerVisualEffect(effect, { caption = true } = {}) {
+function triggerVisualEffect(effect, { caption = true, preserveExpression = false } = {}) {
   if (!isVisualEffect(effect)) return false;
   const details = effectDetails[effect];
   const frame = $("#face-frame");
   const generation = ++effectGeneration;
   frame.dataset.effect = effect;
   frame.dataset.effectGeneration = String(generation);
-  setFaceExpression(details.expression, details.duration);
+  if (!preserveExpression) setFaceExpression(details.expression, details.duration);
   clearTimeout(effectTimer);
   effectTimer = setTimeout(() => {
     if (frame.dataset.effectGeneration !== String(generation)) return;
@@ -76,7 +76,7 @@ function runFaceEffectTool(argumentsJson, callId) {
   let args;
   try { args = JSON.parse(argumentsJson); } catch { return { ok: false, error: "invalid_command" }; }
   if (!args || typeof args !== "object" || Array.isArray(args) || !isVisualEffect(args.effect)) return { ok: false, error: "invalid_command" };
-  triggerVisualEffect(args.effect, { caption: false });
+  triggerVisualEffect(args.effect, { caption: false, preserveExpression: args.preserveExpression === true });
   return { ok: true, effect: args.effect };
 }
 async function runWeatherTool(argumentsJson, callId) {
@@ -209,5 +209,18 @@ window.onIskraVoiceState = state => { if (state === "wake") { $("#caption").text
 window.onResidentStatus = message => { $("#resident-status").textContent = String(message || ""); renderResidents(); };
 function quietHoursActive() { try { const parts = new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()); const now = Number(parts.find(part => part.type === "hour")?.value) * 60 + Number(parts.find(part => part.type === "minute")?.value); const parse = value => { const [hour, minute] = value.split(":").map(Number); return hour * 60 + minute; }; const start = parse(settings.quietHours.start), end = parse(settings.quietHours.end); return start === end || (start < end ? now >= start && now < end : now >= start || now < end); } catch { return false; } }
 window.onResidentEntry = (eventId, personId, displayName) => { window.AndroidGateway?.requestResidentGreeting?.(String(eventId), String(personId), String(displayName), quietHoursActive()); };
-window.onPresenceGreeting = (reaction, quiet) => { if (!reaction?.ok) return; if (quiet) { const expression = faceExpressions.has(reaction.expression) ? reaction.expression : "happy"; setFaceExpression(expression, 5000); $("#caption").textContent = ""; setState("idle"); return; } conversation.receive(reaction); window.AndroidGateway?.speakGreeting?.(String(reaction.text || "")); };
+window.onPresenceGreeting = (reaction, quiet) => { if (!reaction?.ok) return; if (quiet || quietHoursActive()) { const expression = faceExpressions.has(reaction.expression) ? reaction.expression : "happy"; setFaceExpression(expression, 5000); $("#caption").textContent = ""; setState("idle"); return; } conversation.receive(reaction); window.AndroidGateway?.speakGreeting?.(String(reaction.text || "")); };
 initialize();
+
+window.onIskraSpeechStart = () => {
+  clearTimeout(expressionTimer);
+  clearTimeout(effectTimer);
+  setState("speaking");
+};
+window.onIskraSpeechEnd = () => {
+  setState("idle");
+  setFaceExpression("neutral");
+  const frame = $("#face-frame");
+  delete frame.dataset.effect;
+  delete frame.dataset.effectGeneration;
+};
