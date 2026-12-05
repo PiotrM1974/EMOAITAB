@@ -1,0 +1,94 @@
+package pl.emoaitab.app
+
+import android.content.Context
+import android.media.MediaDataSource
+import android.media.MediaPlayer
+import android.media.AudioAttributes
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.Executors
+
+class OpenAiVoice(private val context: Context) : AutoCloseable {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var generation = 0
+    private var player: MediaPlayer? = null
+    private var source: MediaDataSource? = null
+
+    fun speak(text: String, expression: String = "neutral", onStart: () -> Unit = {}, done: () -> Unit) {
+        stop()
+        val request = generation
+        worker.execute {
+            val result = runCatching { synthesize(text, expression) }
+            main.post {
+                if (request != generation) { result.getOrNull()?.fill(0); return@post }
+                val audio = result.getOrNull()
+                if (audio == null) { done(); return@post }
+                val data = object : MediaDataSource() {
+                    override fun getSize() = audio.size.toLong()
+                    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                        if (position < 0 || position >= audio.size) return -1
+                        val count = minOf(size, audio.size - position.toInt())
+                        audio.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+                        return count
+                    }
+                    override fun close() { audio.fill(0) }
+                }
+                source = data
+                runCatching {
+                    player = MediaPlayer().apply {
+                        setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        setDataSource(data)
+                        setOnPreparedListener { if (request == generation) { onStart(); it.start() } }
+                        setOnCompletionListener { stop(); done() }
+                        setOnErrorListener { _, _, _ -> stop(); done(); true }
+                        prepareAsync()
+                    }
+                }.onFailure { stop(); done() }
+            }
+        }
+    }
+
+    fun synthesize(text: String, expression: String): ByteArray {
+        require(text.isNotBlank() && text.length <= 1500)
+        val key = SecureOpenAiStore(context).load() ?: error("Missing API key")
+        val tone = if (expression in listOf("sad", "annoyed"))
+            "Temat jest poważny: mów spokojnie, ciepło i z empatią, bez żartobliwości ani przesady." else
+            "Jesteś ISKRĄ: figlarną, sympatyczną domową towarzyszką. Głos lekko kreskówkowy, żywy, z uśmiechem, zabawną intonacją i odrobiną teatralności. Bez piskliwości, krzyku i przesadnego tempa."
+        val body = JSONObject().put("model", "gpt-4o-mini-tts").put("voice", "marin")
+            .put("input", text).put("response_format", "mp3")
+            .put("instructions", "Mów po polsku, z naturalnym polskim akcentem i wyraźną wymową. Czytaj dokładnie podany tekst, nic nie dodawaj. $tone")
+        val connection = URL("https://api.openai.com/v1/audio/speech").openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10000
+            connection.readTimeout = 35000
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Authorization", "Bearer $key")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.doOutput = true
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            check(connection.responseCode in 200..299) { "Speech unavailable" }
+            return connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    check(output.size() + count <= 8 * 1024 * 1024)
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().also { check(it.isNotEmpty()) }
+            }
+        } finally { connection.disconnect() }
+    }
+    fun stop() {
+        generation++
+        runCatching { player?.release() }; player = null
+        runCatching { source?.close() }; source = null
+    }
+    override fun close() { stop(); worker.shutdownNow() }
+}
