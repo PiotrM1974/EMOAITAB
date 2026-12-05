@@ -9,6 +9,11 @@ public class LocalCommandPolicyTest {
             if (!"introduce".equals(LocalCommandPolicy.action(request))) throw new AssertionError(request);
         for (String request : new String[]{"nie rób głośniej", "co znaczy ciszej", "ciszej i zapisz notatkę", "ustaw głośność 50", "nie przedstawiaj się", "przedstaw plan podróży"})
             if (LocalCommandPolicy.action(request) != null) throw new AssertionError(request);
+        for (String request : new String[]{"Kim jestem?", "czy mnie poznajesz", "rozpoznajesz mój głos", "powiedz kim jestem"})
+            if (!"identify_speaker".equals(LocalCommandPolicy.action(request))) throw new AssertionError("user identity: " + request);
+        if (LocalCommandPolicy.identity(null, "Piotrek", true).contains("Jestem Iskra")) throw new AssertionError("must not introduce itself");
+        if (!LocalCommandPolicy.identity(null, "Piotrek", true).contains("krótka")) throw new AssertionError("explain short sample");
+        if (!LocalCommandPolicy.identity("Piotrek", "Hania", false).contains("Piotrek")) throw new AssertionError("voice takes priority");
         System.out.println("LocalCommandPolicyTest OK");
     }
 }
