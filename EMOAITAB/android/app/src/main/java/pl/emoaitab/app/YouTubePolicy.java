@@ -6,6 +6,10 @@ public final class YouTubePolicy {
         String s = label.toLowerCase(Locale.ROOT);
         return s.contains(" – ") && (s.endsWith("odtwórz film") || s.endsWith("play video")) && !s.contains("sponsor") && !s.contains("reklama") && !s.startsWith("ad ");
     }
+    public static boolean musicRequest(String text) {
+        String s = text.toLowerCase(Locale.forLanguageTag("pl")).trim().replaceFirst("^proszę[, ]+", "");
+        return s.matches("^(puść|pusc|włącz|wlacz|odtwórz|odtworz) +.*") && s.contains("muzyk");
+    }
     public static boolean skipButton(String label) {
         return java.util.Arrays.asList("Pomiń", "Pomiń reklamę", "Pomiń reklamy", "Skip ad", "Skip ads").contains(label);
     }
