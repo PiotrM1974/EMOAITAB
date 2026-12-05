@@ -70,20 +70,10 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
         val tone = if (expression in listOf("sad", "annoyed"))
             "Temat jest poważny: mów spokojnie, ciepło i z empatią, bez żartobliwości ani przesady." else
             "Jesteś ISKRĄ: figlarną, sympatyczną domową towarzyszką. Głos lekko kreskówkowy, żywy, z uśmiechem, zabawną intonacją i odrobiną teatralności. Bez piskliwości, krzyku i przesadnego tempa."
-        val spoken = Regex("(-?\\d+(?:[,.]\\d+)?)\\s*°\\s*C").replace(text) { match ->
-            val number = match.groupValues[1]
-            val value = number.toDoubleOrNull()?.let { kotlin.math.abs(it).toInt() } ?: 0
-            val unit = when {
-                number.contains(',') || number.contains('.') -> "stopnia"
-                value == 1 -> "stopień"
-                value % 10 in 2..4 && value % 100 !in 12..14 -> "stopnie"
-                else -> "stopni"
-            }
-            "$number $unit Celsjusza"
-        }
+        val spoken = PolishSpeechText.normalize(text)
         val body = JSONObject().put("model", "gpt-4o-mini-tts").put("voice", "marin").put("speed", 1.12)
             .put("input", spoken).put("response_format", "mp3")
-            .put("instructions", "Mów po polsku, z naturalnym polskim akcentem i wyraźną wymową, żwawo bez długich pauz. Temperatury czytaj z poprawną odmianą i słowem Celsjusza, nigdy celsjuszowych. Czytaj dokładnie podany tekst, nic nie dodawaj. $tone")
+            .put("instructions", "Mów po polsku, z naturalnym polskim akcentem i wyraźną wymową, żwawo bez długich pauz. Temperatury czytaj z poprawną odmianą i słowem Celsjusza. Prędkości czytaj dokładnie jako kilometry na godzinę lub metry na sekundę; nigdy nie zamieniaj na na do. Zachowuj polską odmianę liczb, jednostek i nazw. Nie używaj angielskiej wymowy skrótów. Czytaj dokładnie podany tekst, nic nie dodawaj. $tone")
         val connection = URL("https://api.openai.com/v1/audio/speech").openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
