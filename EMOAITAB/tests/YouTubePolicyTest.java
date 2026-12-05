@@ -17,6 +17,10 @@ public class YouTubePolicyTest {
             if (!YouTubePolicy.musicRequest(request)) throw new AssertionError("music request: " + request);
         for (String request : new String[]{"Nie puszczaj muzyki", "Co to jest muzyka relaksacyjna?", "Wyłącz muzykę", "Zapisz notatkę: puść muzykę"})
             if (YouTubePolicy.musicRequest(request)) throw new AssertionError("not a playback request: " + request);
+        String initial = "Muzyka relaksująca – 3 godziny – Wyświetl kanał Muzyka – Muzyka - 100 wyświetleń – odtwórz film";
+        String recycled = "Muzyka relaksująca – 3 godziny –  – Muzyka - 101 wyświetleń – odtwórz film";
+        if (!YouTubePolicy.resultKey(initial).equals(YouTubePolicy.resultKey(recycled))) throw new AssertionError("changing row metadata");
+        if (YouTubePolicy.resultKey(initial).equals(YouTubePolicy.resultKey("Inny film – 3 godziny – kanał – odtwórz film"))) throw new AssertionError("wrong title");
         System.out.println("YouTubePolicyTest OK");
     }
 }
