@@ -78,19 +78,19 @@ class MapsNavigator(private val activity: Activity, private val speakerId: Strin
                 var scrolls = 0
                 repeat(4) {
                     if (service.inspect().optString("package_name") == MAPS && ui { service.mapsControl("scroll_down") }) {
-                        scrolls++; Thread.sleep(300)
+                        scrolls++; Thread.sleep(900)
                         val page = service.inspect()
                         if (page.optString("package_name") == MAPS) pages.put(page)
                     }
                 }
                 result.put("route_detail_pages", pages)
-                repeat(scrolls) { ui { service.mapsControl("scroll_up") }; Thread.sleep(150) }
+                repeat(scrolls) { ui { service.mapsControl("scroll_up") }; Thread.sleep(500) }
             }
             if (mode == "hours") {
                 var expanded = ui { service.mapsControl("hours") }
                 var attempts = 0
                 while (!expanded && attempts++ < 4 && service.inspect().optString("package_name") == MAPS) {
-                    ui { service.mapsControl("scroll_down") }; Thread.sleep(400)
+                    ui { service.mapsControl("scroll_down") }; Thread.sleep(900)
                     expanded = ui { service.mapsControl("hours") }
                 }
                 if (expanded) {
@@ -99,13 +99,14 @@ class MapsNavigator(private val activity: Activity, private val speakerId: Strin
                     if (hoursScreen.optString("package_name") == MAPS) result.put("hours_screen", hoursScreen)
                 }
                 result.put("hours_expanded", expanded)
+                result.put("hours_screen", service.inspect())
                 service.mapsImage()?.let { result.put("image_data_url", it) }
             }
             if (mode == "photo") {
                 var opened = ui { service.mapsControl("place_photo") }
                 var attempts = 0
                 while (!opened && attempts++ < 2 && service.inspect().optString("package_name") == MAPS) {
-                    ui { service.mapsControl("scroll_down") }; Thread.sleep(400)
+                    ui { service.mapsControl("scroll_down") }; Thread.sleep(900)
                     opened = ui { service.mapsControl("place_photo") }
                 }
                 result.put("photo_opened", opened)
