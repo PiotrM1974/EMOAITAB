@@ -48,3 +48,11 @@ T02 wymaga weryfikacji HTTP/TLS na hoście oraz próby camera flow. T03–T10 s�
 
 **Następne kroki.** Na A9 sprawdzić orientację, pogodę, mimikę, animacje, zużycie zasobów, uprawnienia kamery/mikrofonu, wakeword, przejście przez drzwi i ciszę nocną. Po kalibracji progu wejścia przygotować podpisany wariant instalacyjny. Sama udana kompilacja nie potwierdza jeszcze poprawnego działania na urządzeniu.
 
+## Pierwsze uruchomienie na Galaxy Tab A9 — 2026-12-05
+
+ADB wykrył SM-X110 z Androidem 16. Pierwsze uruchomienie ujawniło awarię przy tworzeniu `MainActivity`: `Handler(mainLooper)` odczytywał kontekst przed `onCreate()`. Handler jest teraz tworzony leniwie. Kolejna próba ujawniła też, że absolutne ścieżki `/styles.css`, `/emo.css` i `/app.mjs` nie pasują do ograniczonego asset loadera WebView. Zmieniono je na ścieżki względne. Po poprawkach APK instaluje się, EMOAITAB pozostaje na pierwszym planie, a zrzut z A9 pokazuje działające style, układ i twarz ISKRY bez nowego błędu startu.
+
+Na A9 pakiet Panelu komputera `com.galaxytaba9.usbmonitor` został zatrzymany i odwracalnie wyłączony przez Androida; nie odinstalowano go ani nie kasowano jego danych. Desktopowa aplikacja „USB Monitor i Panel PC” była już nieaktywna.
+
+Mikrofon ma przyznane uprawnienie Androida; kamera pozostaje nieprzyznana. Nie dodano profilu domownika ani nie sprawdzono jeszcze rozpoznawania przy drzwiach, wakeword, AI, pogody i reakcji w pełnym przepływie. APK z poprawkami ma 138 434 491 bajtów, SHA-256 `425C4A27663549DD18D146D2AD0E9898ABE911E2AA7D4E5B0A58CC4D1291DCBC`. To nadal build debug, bez podpisu wydaniowego.
+
