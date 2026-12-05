@@ -6,11 +6,187 @@ import android.os.Bundle
 
 /** Debug-only checks. Never exports the API key, audio, profiles or camera frames. */
 class DiagnosticsInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+    private var mode: String? = null
+    override fun onCreate(arguments: Bundle?) { mode = arguments?.getString("mode"); super.onCreate(arguments); start() }
     override fun onStart() {
         val results = Bundle()
         fun check(name: String, run: () -> String) {
             results.putString(name, runCatching(run).getOrElse { "FAIL: " + it.javaClass.simpleName + " " + it.message.orEmpty().take(100) })
+        }
+        if (mode == "speaker") {
+            check("speaker_model") { org.vosk.SpeakerModel(SpeakerModelFiles.prepare(targetContext).absolutePath).use { "OK local speaker model loaded" } }
+            check("encrypted_voice_profile") {
+                val id = "diagvoice" + java.util.UUID.randomUUID().toString().replace("-", "")
+                try {
+                    EntryPresenceStore(targetContext).use { store ->
+                        store.savePerson(id, "TEST GŁOSU")
+                        val vector = FloatArray(128) { if (it == 0) 1f else 0f }
+                        store.saveVoice(id, vector)
+                        store.savePerson(id, "TEST GŁOSU", vector)
+                    }
+                    EntryPresenceStore(targetContext).use { store -> require(store.voiceProfiles.any { it.personId == id && it.embedding.size == 128 }) }
+                    require(VoiceEnrollmentActivity.SENTENCES.size == 5)
+                    "OK encrypted voice survives reopen and face-profile update; five enrollment sentences"
+                } finally { EntryPresenceStore(targetContext).use { it.deletePerson(id) } }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "tablet_tools") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (targetContext.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                runOnMainSync { activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 1999) }
+                val until = System.currentTimeMillis() + 45000
+                while (System.currentTimeMillis() < until && targetContext.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) Thread.sleep(250)
+            }
+            val tools = TabletTools(activity) { error("No camera in settings checks") }
+            check("tablet_status") {
+                val data = tools.status()
+                require(data.has("battery_percent") && data.has("wifi") && data.getString("rear_camera") == "resident_enrollment_only")
+                "OK status and capability fields"
+            }
+            check("accessibility_screen") {
+                val until = System.currentTimeMillis() + 5000
+                while (TabletAccessibilityService.current == null && System.currentTimeMillis() < until) Thread.sleep(100)
+                val service = TabletAccessibilityService.current ?: error("Accessibility not enabled")
+                require(service.inspect().has("package_name"))
+                "OK enabled and reading active window metadata"
+            }
+            check("native_controls") {
+                val audio = targetContext.getSystemService(android.media.AudioManager::class.java)
+                val originalVolume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                val prefs = targetContext.getSharedPreferences("iskra-tablet", 0)
+                val hadBrightness = prefs.contains("brightness")
+                val originalBrightness = prefs.getInt("brightness", 50)
+                try {
+                    require(tools.execute("set_volume", org.json.JSONObject().put("percent", 40)).getBoolean("ok"))
+                    require(tools.execute("set_brightness", org.json.JSONObject().put("percent", 60)).getInt("brightness_percent") == 60)
+                    require(runCatching { tools.execute("set_volume", org.json.JSONObject().put("percent", 101)) }.isFailure)
+                    require(runCatching { tools.execute("set_brightness", org.json.JSONObject().put("percent", 12.5)) }.isFailure)
+                    "OK controls and invalid arguments"
+                } finally {
+                    audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, originalVolume, 0)
+                    runOnMainSync {
+                        if (hadBrightness) prefs.edit().putInt("brightness", originalBrightness).apply() else prefs.edit().remove("brightness").apply()
+                        activity.window.attributes = activity.window.attributes.apply { screenBrightness = if (hadBrightness) originalBrightness / 100f else -1f }
+                    }
+                }
+            }
+            check("front_camera_local") {
+                targetContext.stopService(android.content.Intent(targetContext, DoorPresenceService::class.java))
+                Thread.sleep(700)
+                val image = FrontCameraCapture.capture(targetContext, 0)
+                require(image.startsWith("data:image/jpeg;base64,") && image.length > 1000)
+                val bytes = android.util.Base64.decode(image.substringAfter("base64,"), android.util.Base64.NO_WRAP)
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                val start = android.os.SystemClock.elapsedRealtime()
+                val elapsed = LocalFaceEngine(targetContext).use { engine -> engine.detect(bitmap); android.os.SystemClock.elapsedRealtime() - start }
+                bitmap.recycle(); bytes.fill(0)
+                "OK front JPEG in memory; no upload; model load + detection ms=$elapsed"
+            }
+            check("persistent_agenda") {
+                val request = "diagnostic-" + java.util.UUID.randomUUID()
+                val due = System.currentTimeMillis() + 3600000
+                val id = LocalAgenda(targetContext).use { store ->
+                    val created = store.add("event", "TEST_DIAGNOSTIC", request, due = due, remind = due - 600000)
+                    require(created == store.add("event", "TEST_DIAGNOSTIC", request, due = due, remind = due - 600000))
+                    created
+                }
+                LocalAgenda(targetContext).use { store ->
+                    require(store.items("id=?", arrayOf(id)).length() == 1)
+                    store.mark(id, "cancelled")
+                    require(store.items("id=? AND cancelled=0", arrayOf(id)).length() == 0)
+                }
+                require(runCatching { LocalAgenda.futureTime("2020-01-01T10:00:00+01:00") }.isFailure)
+                require(runCatching { LocalAgenda.futureTime("2030-01-01T10:00:00") }.isFailure)
+                "OK reopen persistence, idempotency, cancellation and date validation"
+            }
+            check("message_consent") {
+                MemoryDelivery.seen("test-one"); MemoryDelivery.offer("test-one")
+                require(!MemoryDelivery.authorized("test-one"))
+                MemoryDelivery.confirm("odczytaj wiadomości")
+                require(MemoryDelivery.authorized("test-one") && !MemoryDelivery.authorized("test-other"))
+                MemoryDelivery.confirm("tak, ale nie czytaj teraz")
+                require(!MemoryDelivery.authorized("test-one"))
+                MemoryDelivery.seen("test-other")
+                require(!MemoryDelivery.authorized("test-one"))
+                MemoryDelivery.seen(null)
+                "OK no release before consent, wrong recipient and changed identity rejected"
+            }
+            check("ai_camera_tool_selection") {
+                var captured = 0
+                val syntheticTools = TabletTools(activity) {
+                    captured++
+                    val bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(android.graphics.Color.YELLOW)
+                    val bytes = java.io.ByteArrayOutputStream()
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, bytes)
+                    bitmap.recycle()
+                    "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+                }
+                val answer = DirectOpenAiClient(targetContext, syntheticTools).ask("Spójrz przed siebie i podaj tylko dominujący kolor zdjęcia. Nie opisuj przedmiotów.", null, "typed_question", false)
+                require(captured == 1)
+                require(answer.getString("text").lowercase().contains("żół")) { "Expected yellow synthetic image; actual: " + answer.getString("text") }
+                "OK model requested one frame; synthetic image only; " + answer.getString("text")
+            }
+            check("ai_note_and_event") {
+                val title = "DIAG_" + java.util.UUID.randomUUID().toString().take(8)
+                try {
+                    val client = DirectOpenAiClient(targetContext, tools)
+                    client.ask("Zapisz lokalną notatkę o dokładnej treści: $title", null, "typed_question", false)
+                    val date = java.time.ZonedDateTime.now(java.time.ZoneId.of("Europe/Warsaw")).plusDays(2).withHour(16).withMinute(0).withSecond(0).toOffsetDateTime().toString()
+                    client.ask("Dodaj do lokalnego kalendarza wydarzenie o tytule $title na $date z przypomnieniem 15 minut wcześniej.", null, "typed_question", false)
+                    LocalAgenda(targetContext).use { store ->
+                        require(store.items("kind='note' AND text=? AND cancelled=0", arrayOf(title)).length() == 1) { "AI did not save note" }
+                        require(store.items("kind='event' AND text=? AND cancelled=0", arrayOf(title)).length() == 1) { "AI did not save calendar event" }
+                    }
+                    "OK model saved actual local note and event"
+                } finally {
+                    LocalAgenda(targetContext).use { store -> val items = store.items("text=?", arrayOf(title)); for(i in 0 until items.length()) store.mark(items.getJSONObject(i).getString("id"), "cancelled") }
+                    AgendaReminderReceiver.schedule(targetContext)
+                }
+            }
+            check("photo_and_return") {
+                val prefs = targetContext.getSharedPreferences("iskra-tablet", 0)
+                val previous = prefs.getString("pending_photo", null)
+                var photoId: String? = null
+                try {
+                    val fake = TabletTools(activity) {
+                        val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(android.graphics.Color.CYAN)
+                        val bytes = java.io.ByteArrayOutputStream(); bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, bytes); bitmap.recycle()
+                        "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+                    }
+                    photoId = fake.execute("take_photo", org.json.JSONObject()).getString("photo_id")
+                    require(java.io.File(targetContext.filesDir, "photos/$photoId.jpg").isFile)
+                    fake.execute("show_photo", org.json.JSONObject().put("photo_id", photoId))
+                    Thread.sleep(1000); require(ContentActivity.visible)
+                    Thread.sleep(11000); require(!ContentActivity.visible)
+                    "OK private photo saved, displayed, automatic return after 10 seconds"
+                } finally {
+                    photoId?.let { java.io.File(targetContext.filesDir, "photos/$it.jpg").delete() }
+                    if (previous == null) prefs.edit().remove("pending_photo").apply() else prefs.edit().putString("pending_photo", previous).apply()
+                }
+            }
+            check("rear_enrollment_preview") {
+                val monitor = addMonitor(EnrollmentActivity::class.java.name, null, false)
+                runOnMainSync { activity.startActivity(android.content.Intent(activity, EnrollmentActivity::class.java).putExtra("name", "TEST PODGLĄDU")) }
+                val enrollment = waitForMonitorWithTimeout(monitor, 5000) ?: error("Enrollment screen missing")
+                try {
+                    Thread.sleep(2000)
+                    var enabled = false
+                    runOnMainSync {
+                        fun search(view: android.view.View) {
+                            if (view is android.widget.Button && view.text.toString() == "Zrób zdjęcie") enabled = view.isEnabled
+                            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) search(view.getChildAt(i))
+                        }
+                        search(enrollment.window.decorView)
+                    }
+                    require(enabled) { "Manual rear shutter not ready" }
+                    "OK rear preview and manual shutter; no profile created"
+                } finally { runOnMainSync { enrollment.finish() }; removeMonitor(monitor) }
+            }
+            finish(Activity.RESULT_OK, results)
+            return
         }
         check("weather_provider") { val data=WeatherClient().fetch("Warszawa","PL",0); "OK " + data.getString("location") + " " + data.getString("visualEffect") }
         check("news_provider") { val data=NewsClient().fetch("PL"); "OK headlines=" + data.getJSONArray("headlines").length() }
