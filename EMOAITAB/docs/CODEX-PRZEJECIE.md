@@ -1,5 +1,7 @@
 # Przejęcie EMOAITAB przez Codex
 
+Najnowsza poprawka: **0.3.1 (versionCode 4)**, ograniczenie obciążenia ONNX i usunięcie wyścigu przy zamykaniu modelu twarzy. Patrz [raport responsywności](NAPRAWA-RESPONSYWNOSCI-0.3.1.md). Diagnostyka usług: `adb shell dumpsys activity service pl.emoaitab.app/.IskraVoiceService` oraz analogicznie `.DoorPresenceService`; nie wypisują kluczy ani treści wypowiedzi. Test modelu: instrumentacja z `-e mode face_performance`, po niej ponownie uruchom MainActivity.
+
 ## Aktualizacja: narzędzia tabletu 0.3.0
 
 Dodatkowo użytkownik wybrał 10 sekund dowolnej kontynuacji wypowiedzi po odpowiedzi (bez ponownego ISKRA), lokalne zakończenie „przestań słuchać” oraz identyfikację mówcy. Zgodził się na pobranie Vosk spk 0.4. Polecenie „ucz się głosu” ma zapytać czyjego, a po imieniu uruchomić pięć zdań wyświetlanych kolejno. Moduły: VoiceEnrollmentActivity, VoiceIdentity, VoiceMatchPolicy, SpeakerModelFiles, FollowUpWindow; integracja w IskraVoiceService. Nie mylić identyfikacji mówcy z transkrypcją. Nie zmieniaj wybranego swobodnego okna na filtrowanie tylko komend bez uzgodnienia z użytkownikiem. Miej świadomość ryzyka reakcji na rozmowę innych w tym oknie.
