@@ -9,11 +9,66 @@ class DiagnosticsInstrumentation : Instrumentation() {
     private var mode: String? = null
     private var mergeFrom = ""
     private var mergeTo = ""
-    override fun onCreate(arguments: Bundle?) { mode = arguments?.getString("mode"); mergeFrom = arguments?.getString("from").orEmpty(); mergeTo = arguments?.getString("to").orEmpty(); super.onCreate(arguments); start() }
+    private var options = Bundle()
+    override fun onCreate(arguments: Bundle?) { options = arguments ?: Bundle(); mode = arguments?.getString("mode"); mergeFrom = arguments?.getString("from").orEmpty(); mergeTo = arguments?.getString("to").orEmpty(); super.onCreate(arguments); start() }
     override fun onStart() {
         val results = Bundle()
         fun check(name: String, run: () -> String) {
             results.putString(name, runCatching(run).getOrElse { "FAIL: " + it.javaClass.simpleName + " " + it.message.orEmpty().take(100) })
+        }
+        if (mode == "local_commands") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            check("local_commands") {
+                val tools = TabletTools(activity, { error("No camera in local command test") })
+                val volume = tools.status().getInt("volume_percent")
+                try {
+                    for (text in listOf("ile masz baterii", "głośniej", "ciszej")) {
+                        val answer = DirectOpenAiClient(targetContext, tools).ask(text, null, "typed_question", false)
+                        require(answer.optBoolean("handled_locally") && answer.getString("text").isNotBlank())
+                    }
+                    "OK device commands handled locally without chat API; volume restored"
+                } finally { tools.execute("set_volume", org.json.JSONObject().put("percent", volume)) }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "configure_maps") {
+            check("configuration") {
+                val person = EntryPresenceStore(targetContext).use { it.people.single { person -> person.displayName == options.getString("person") } }
+                require(!options.getString("home").isNullOrBlank() && !options.getString("work").isNullOrBlank())
+                require(targetContext.getSharedPreferences("iskra-places", 0).edit().putString("home", options.getString("home")).putString("work_${person.personId}", options.getString("work")).commit())
+                "OK home and personal work stored privately on tablet"
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "maps") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            check("maps") {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 45000
+                while (TabletAccessibilityService.current == null && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250)
+                require(TabletAccessibilityService.current != null) { "accessibility_not_bound" }
+                val navigator = MapsNavigator(activity)
+                val kind = options.getString("kind") ?: "search"
+                val result = if (kind in listOf("driving", "transit")) {
+                    val person = EntryPresenceStore(targetContext).use { it.people.single { person -> person.displayName == options.getString("person") } }
+                    VoiceIdentity.set(person.personId, person.displayName)
+                    // Set identity before constructing the navigator, as in a real voice turn.
+                    val ready = MapsNavigator(activity)
+                    if (options.getString("reverse") == "true") ready.directions("work", "home", kind) else ready.directions("home", "work", kind)
+                } else navigator.search(options.getString("query") ?: "Westfield Arkadia Warszawa", hours = kind == "hours", photo = kind == "photo")
+                val hasImage = result.has("image_data_url")
+                result.remove("image_data_url")
+                if (options.getString("details") == "true") results.putString("screen", result.toString())
+                require(result.optBoolean("ok")) { result.optString("error") }
+                if (kind == "photo") require(result.optBoolean("photo_opened")) { "photo_not_opened" }
+                if (kind == "hours") require(hasImage || result.optBoolean("hours_expanded")) { "hours_unreadable" }
+                MapsNavigator.finish(activity, result.getLong("presentation_id"))
+                Thread.sleep(3000)
+                require(TabletAccessibilityService.current?.inspect()?.optString("package_name") == MapsNavigator.MAPS) { "closed_too_early" }
+                Thread.sleep(8500)
+                require(TabletAccessibilityService.current?.inspect()?.optString("package_name") == targetContext.packageName) { "did_not_return_to_face" }
+                "OK kind=$kind image=$hasImage kept_visible_3s=true returned_after_10s=true"
+            }
+            finish(Activity.RESULT_OK, results); return
         }
         if (mode == "microphone_capabilities") {
             check("microphone_controls") {
