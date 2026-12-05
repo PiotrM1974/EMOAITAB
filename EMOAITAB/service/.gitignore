@@ -1,0 +1,7 @@
+.env
+data/
+certs/
+*.pem
+*.key
+*.p12
+*.pfx
