@@ -14,7 +14,6 @@ import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
@@ -30,7 +29,9 @@ class IskraVoiceService : Service(), RecognitionListener {
     private var enrollmentListening = false
     private var latestSpeaker: EntryPresenceStore.PersonProfile? = null
     private var recognizer: Recognizer? = null
-    private var speech: SpeechService? = null
+    private var speech: IskraAudioInput? = null
+    private var transcriptionGeneration = 0
+    @Volatile private var closed = false
     private var wakeWindowUntil = 0L
     private var awaitingQuestion = false
     private var questionPending = false
@@ -84,8 +85,10 @@ class IskraVoiceService : Service(), RecognitionListener {
             speakerReady = spk != null
             android.util.Log.i("IskraVoice", "Speaker model ready: ${spk != null}")
             val loadedRecognizer = if (spk != null) Recognizer(loadedModel, SAMPLE_RATE, spk) else Recognizer(loadedModel, SAMPLE_RATE)
+            loadedRecognizer.setWords(true)
+            loadedRecognizer.setPartialWords(true)
             recognizer = loadedRecognizer
-            speech = SpeechService(loadedRecognizer, SAMPLE_RATE).also { it.startListening(this) }
+            speech = IskraAudioInput(loadedRecognizer).also { it.startListening(this) }
             sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready"))
         } catch (_: Exception) {
             sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "error"))
@@ -127,7 +130,7 @@ class IskraVoiceService : Service(), RecognitionListener {
         if (questionPending) return
         if (FollowUpWindow.isStop(phrase) && (awaitingQuestion || followUp.active(SystemClock.elapsedRealtime()))) { stopConversation(); return }
         if (phrase.isNotBlank()) followUp.beginSpeech(SystemClock.elapsedRealtime())
-        if (containsWake(phrase)) activateWake()
+        if (containsWake(phrase)) { openWakeAudio(hypothesis); activateWake() }
     }
 
     override fun onResult(hypothesis: String?) = handleResult(hypothesis)
@@ -164,6 +167,7 @@ class IskraVoiceService : Service(), RecognitionListener {
                 if (ranked.isNotEmpty() && VoiceMatchPolicy.confident(ranked[0].second, ranked.getOrNull(1)?.second ?: -1.0)) latestSpeaker = ranked[0].first
             }
         }
+        if (containsWake(text(json))) openWakeAudio(json)
         handleRecognized(text(json))
     }
 
@@ -191,7 +195,17 @@ class IskraVoiceService : Service(), RecognitionListener {
         else if (followUp.accept(phrase, SystemClock.elapsedRealtime()) == 1) deliverQuestion(phrase)
     }
 
+    private fun openWakeAudio(json: String?) {
+        if (awaitingQuestion || followUp.active(SystemClock.elapsedRealtime()) || questionPending || voiceEnrollmentId != null) return
+        val result = runCatching { JSONObject(json ?: "{}") }.getOrNull() ?: return
+        val words = result.optJSONArray("partial_result") ?: result.optJSONArray("result") ?: return
+        for (i in 0 until words.length()) {
+            val word = words.getJSONObject(i)
+            if (word.optString("word").equals("iskra", true)) { speech?.openAfter(word.optDouble("end", -1.0)); return }
+        }
+    }
     private fun stopConversation() {
+        transcriptionGeneration++; speech?.closeGate()
         followUp.close(); awaitingQuestion = false; wakeWindowUntil = 0L
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready"))
     }
@@ -208,8 +222,26 @@ class IskraVoiceService : Service(), RecognitionListener {
         followUp.close()
         awaitingQuestion = false
         questionPending = true
+        val pcm = speech?.takeCommand()
         speech?.setPause(true)
-        sendBroadcast(Intent(ACTION_QUESTION).setPackage(packageName).putExtra("text", question.take(1000)))
+        val generation = ++transcriptionGeneration
+        sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "transcribing"))
+        worker.execute {
+            val start = SystemClock.elapsedRealtime()
+            val result = runCatching { require(pcm != null); OpenAiTranscription(this).transcribe(pcm) }
+            pcm?.fill(0)
+            android.util.Log.i("IskraAudio", "transcription_success=${result.isSuccess} elapsed_ms=${SystemClock.elapsedRealtime()-start} audio_ms=${(pcm?.size ?: 0)/32} error_type=${result.exceptionOrNull()?.javaClass?.simpleName ?: "none"}")
+            main.post {
+                if (closed || generation != transcriptionGeneration || voiceEnrollmentId != null) return@post
+                val transcript = result.getOrNull()?.replace(Regex("^\\s*iskra[ ,.!?:;]*", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
+                if (transcript.isBlank()) {
+                    questionPending = false; stopConversation(); speech?.reset(); speech?.setPause(false)
+                    sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "transcription_error"))
+                } else if (FollowUpWindow.isStop(transcript)) {
+                    questionPending = false; stopConversation(); speech?.reset(); speech?.setPause(false)
+                } else sendBroadcast(Intent(ACTION_QUESTION).setPackage(packageName).putExtra("text", transcript.take(1000)))
+            }
+        }
     }
 
     private fun text(json: String?): String = runCatching {
@@ -225,6 +257,7 @@ class IskraVoiceService : Service(), RecognitionListener {
             if (intent?.action == ACTION_ENROLL_VOICE) {
                 val id = intent.getStringExtra("personId") ?: return
                 if (speakerModel == null || recognizer == null || EntryPresenceStore(this@IskraVoiceService).use { store -> store.people.none { it.personId == id } }) { voiceProgress("error"); return }
+                transcriptionGeneration++; speech?.closeGate()
                 voiceEnrollmentId = id; voiceSamples.clear()
                 enrollmentListening = true
                 followUp.close(); awaitingQuestion = false; questionPending = false
@@ -242,16 +275,17 @@ class IskraVoiceService : Service(), RecognitionListener {
                 speech?.setPause(false)
                 speech?.reset()
                 if (intent?.getBooleanExtra("followup", false) == true) {
+                    speech?.openNow()
                     followUp.open(SystemClock.elapsedRealtime())
                     sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "followup"))
                     main.postDelayed(object : Runnable {
                         override fun run() {
                             if (questionPending || awaitingQuestion) return
                             if (followUp.active(SystemClock.elapsedRealtime())) main.postDelayed(this, 250)
-                            else sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready"))
+                            else stopConversation()
                         }
                     }, 10000)
-                } else { followUp.close(); sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready")) }
+                } else { stopConversation() }
             }
         }
     }
@@ -261,15 +295,16 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        writer.println("noiseSuppression=${speech?.noiseSuppression} echoCancellation=${speech?.echoCancellation} rmsDb=${speech?.rmsDb} clippingPercent=${speech?.clippedPercent}")
         writer.println("recognizerReady=${recognizer != null} speakerReady=$speakerReady questionPending=$questionPending awaitingQuestion=$awaitingQuestion followUp=${followUp.active(SystemClock.elapsedRealtime())} enrollmentActive=${voiceEnrollmentId != null} enrollmentListening=$enrollmentListening")
     }
 
     override fun onDestroy() {
+        closed = true; transcriptionGeneration++
         ConversationFace.end(this)
         speakerReady = false
         main.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(resumeReceiver) }
-        speech?.stop()
         speech?.shutdown()
         recognizer?.close()
         speakerModel?.close()
