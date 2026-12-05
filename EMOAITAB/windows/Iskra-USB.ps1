@@ -55,7 +55,7 @@ $refresh = New-Object Windows.Forms.Button
 $refresh.Text = 'Odśwież'; $refresh.Location = New-Object Drawing.Point(380,54); $refresh.Size = New-Object Drawing.Size(180,34)
 $form.Controls.Add($refresh)
 $open = New-Object Windows.Forms.Button
-$open.Text = '1. Otwórz konfigurację na tablecie'
+$open.Text = '1. Uruchom ISKRĘ na tablecie'
 $open.Location = New-Object Drawing.Point(24,100); $open.Size = New-Object Drawing.Size(536,38)
 $form.Controls.Add($open)
 $codeLabel = Label 'Kod USB widoczny na tablecie:' 152
@@ -90,9 +90,8 @@ $open.Add_Click({
     if (!$devices.SelectedItem) { $status.Text='Wybierz tablet.'; return }
     try {
         $serial=[string]$devices.SelectedItem
-        $null=Invoke-Adb "-s $serial shell am force-stop pl.emoaitab.app"
-        $null=Invoke-Adb "-s $serial shell am start -n pl.emoaitab.app/.MainActivity --ez usbConfiguration true"
-        $status.Text='Wpisz kod z tabletu i klucz API, następnie kliknij Prześlij.'
+        $null=Invoke-Adb "-s $serial shell am start -n pl.emoaitab.app/.MainActivity"
+        $status.Text='Przytrzymaj oczy na tablecie, wybierz OpenAI / API. Przepisz kod USB, wklej klucz i kliknij Prześlij.'
     } catch { $status.Text='Nie można otworzyć ISKRY. Sprawdź połączenie USB.' }
 })
 $send.Add_Click({
