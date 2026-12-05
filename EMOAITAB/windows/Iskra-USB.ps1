@@ -32,7 +32,7 @@ if ($CheckOnly) {
     exit 0
 }
 $form = New-Object Windows.Forms.Form
-$form.Text = 'ISKRA — konfiguracja przez USB'
+$form.Text = 'ISKRA — konfiguracja przez USB (poprawiony panel)'
 $form.ClientSize = New-Object Drawing.Size(590,430)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object Drawing.Font('Segoe UI',11)
@@ -58,10 +58,12 @@ $open = New-Object Windows.Forms.Button
 $open.Text = '1. Otwórz konfigurację na tablecie'
 $open.Location = New-Object Drawing.Point(24,100); $open.Size = New-Object Drawing.Size(536,38)
 $form.Controls.Add($open)
-$null = Label 'Kod USB widoczny na tablecie:' 152
+$codeLabel = Label 'Kod USB widoczny na tablecie:' 152
+$codeLabel.Width = 310
 $code = New-Object Windows.Forms.TextBox
 $code.Location = New-Object Drawing.Point(350,150); $code.Size = New-Object Drawing.Size(210,30); $code.MaxLength=6
 $form.Controls.Add($code)
+$code.BringToFront()
 $null = Label 'Klucz OpenAI API:' 198
 $key = New-Object Windows.Forms.TextBox
 $key.Location = New-Object Drawing.Point(24,230); $key.Size = New-Object Drawing.Size(536,30)
