@@ -164,11 +164,11 @@ class IskraVoiceService : Service(), RecognitionListener {
         }
         latestSpeaker = null
         speakerDiagnostic = "frames=$frames vector=${vector != null} reason=" + if (vector == null) "no_vector" else if (frames < 150) "too_short" else "matching"
-        if (vector != null && frames >= 150) runCatching {
+        if (vector != null) runCatching {
             EntryPresenceStore(this).use { store ->
                 val ranked = store.voiceProfiles.map { it to VoiceMatchPolicy.cosine(vector, it.embedding) }.sortedByDescending { it.second }
-                if (ranked.isNotEmpty() && VoiceMatchPolicy.confident(ranked[0].second, ranked.getOrNull(1)?.second ?: -1.0)) latestSpeaker = ranked[0].first
-                speakerDiagnostic = "frames=$frames profiles=${ranked.size} best=${ranked.firstOrNull()?.second} second=${ranked.getOrNull(1)?.second} matched=${latestSpeaker != null}"
+                if (frames >= 150 && ranked.isNotEmpty() && VoiceMatchPolicy.confident(ranked[0].second, ranked.getOrNull(1)?.second ?: -1.0)) latestSpeaker = ranked[0].first
+                speakerDiagnostic = "frames=$frames reason=${if (frames < 150) "too_short" else "matched_or_below_threshold"} profiles=${ranked.size} best=${ranked.firstOrNull()?.second} second=${ranked.getOrNull(1)?.second} matched=${latestSpeaker != null}"
             }
         }
         if (containsWake(text(json))) openWakeAudio(json)
@@ -224,7 +224,7 @@ class IskraVoiceService : Service(), RecognitionListener {
 
     private fun deliverQuestion(question: String) {
         deliveredSpeakerDiagnostic = speakerDiagnostic
-        VoiceIdentity.set(latestSpeaker?.personId, latestSpeaker?.displayName)
+        VoiceIdentity.set(latestSpeaker?.personId, latestSpeaker?.displayName, speakerDiagnostic.contains("reason=too_short"))
         followUp.close()
         awaitingQuestion = false
         questionPending = true
