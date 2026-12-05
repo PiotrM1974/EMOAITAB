@@ -538,9 +538,12 @@ class MainActivity : Activity() {
                     }) {
                         webView.evaluateJavascript("window.onIskraSpeechEnd?.();", null)
                         if (!completedPlayback) result?.optLong("maps_presentation_id", -1)?.takeIf { it >= 0 }?.let { MapsNavigator.finish(this, it, 0) }
-                        resumeVoiceListener(followUp = completedPlayback)
+                        if (result?.optBoolean("resume_youtube_after_speech") == true) YouTubePlayback.resume(this)
+                        resumeVoiceListener(followUp = completedPlayback && !(YouTubePlayback.active && !YouTubePlayback.paused))
                     }
                 } else resumeVoiceListener()
+            } else if (ok && result?.optBoolean("resume_youtube_after_speech") == true) {
+                YouTubePlayback.resume(this)
             }
         }
     }
