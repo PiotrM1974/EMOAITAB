@@ -224,3 +224,5 @@ window.onIskraSpeechEnd = () => {
   delete frame.dataset.effect;
   delete frame.dataset.effectGeneration;
 };
+
+$("#wifi-update").addEventListener("click", () => window.AndroidGateway?.openWifiUpdate?.());
