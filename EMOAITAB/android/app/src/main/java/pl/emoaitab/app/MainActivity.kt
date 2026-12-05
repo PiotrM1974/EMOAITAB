@@ -54,15 +54,31 @@ class MainActivity : Activity() {
 
     private var faceEngine: LocalFaceEngine? = null
     private var enrollmentName: String? = null
+    @Volatile private var cameraPermissionWaiter: java.util.concurrent.CountDownLatch? = null
     private var enrollmentAttempts = 0
     private val enrollmentVectors = mutableListOf<FloatArray>()
     private val enrollmentHandler by lazy { Handler(mainLooper) }
+    private var lastConversationAt = 0L
+    private val lastMessageOffers = mutableMapOf<String, Long>()
+    private val agendaPoll = object : Runnable {
+        override fun run() {
+            if (isDestroyed) return
+            runCatching { checkAgenda() }
+            enrollmentHandler.postDelayed(this, 30000)
+        }
+    }
 
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
             when (intent?.action) {
+                DoorPresenceService.ACTION_PERSON_VISIBLE -> {
+                    val id = intent.getStringExtra("personId").orEmpty().ifBlank { null }
+                    MemoryDelivery.seen(id)
+                    if (id != null && System.currentTimeMillis() - (lastMessageOffers[id] ?: 0L) > 60000) offerMessages(id, intent.getStringExtra("displayName").orEmpty())
+                }
                 IskraVoiceService.ACTION_STATE -> {
                     val state = intent.getStringExtra("state") ?: ""
+                    if (state == "wake") lastConversationAt = System.currentTimeMillis()
                     if (this@MainActivity::webView.isInitialized) webView.evaluateJavascript("window.onIskraVoiceState?.(${JSONObject.quote(state)})", null)
                 }
                 IskraVoiceService.ACTION_QUESTION -> {
@@ -85,6 +101,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val tabletPrefs = getSharedPreferences("iskra-tablet", MODE_PRIVATE)
+        if (tabletPrefs.contains("brightness")) window.attributes = window.attributes.apply {
+            screenBrightness = tabletPrefs.getInt("brightness", 50).coerceIn(0, 100) / 100f
+        }
         window.statusBarColor = Color.rgb(16, 17, 20)
         window.navigationBarColor = Color.rgb(16, 17, 20)
 
@@ -125,15 +145,19 @@ class MainActivity : Activity() {
             addAction(IskraVoiceService.ACTION_STATE)
             addAction(IskraVoiceService.ACTION_QUESTION)
             addAction(DoorPresenceService.ACTION_PERSON_ENTERED)
+            addAction(DoorPresenceService.ACTION_PERSON_VISIBLE)
         }, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(voiceReceiver, IntentFilter().apply {
             addAction(IskraVoiceService.ACTION_STATE)
             addAction(IskraVoiceService.ACTION_QUESTION)
             addAction(DoorPresenceService.ACTION_PERSON_ENTERED)
+            addAction(DoorPresenceService.ACTION_PERSON_VISIBLE)
         })
         receiverRegistered = true
         requestWakeWordPermissionIfNeeded()
         resumeVoiceListener()
+        AgendaReminderReceiver.schedule(this)
+        enrollmentHandler.postDelayed(agendaPoll, 30000)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -171,20 +195,23 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API 33")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_REQUEST) {
+        if (requestCode == AI_CAMERA_REQUEST) {
+            cameraPermissionWaiter?.countDown()
+        } else if (requestCode == CAMERA_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) captureObjectOnce()
             else { pendingVisionQuestion = null; AndroidGateway().startPresenceMonitor(); deliverAiResult(false, null) }
         } else if (requestCode == MICROPHONE_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceService()
         } else if (requestCode == ENROLL_CAMERA_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) enrollmentName?.let(::beginEnrollment)
-            else updateResidentStatus("Dostęp do kamery nie został przyznany.")
+            else { enrollmentName = null; updateResidentStatus("Dostęp do kamery nie został przyznany.") }
         } else if (requestCode == PRESENCE_CAMERA_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startDoorPresenceService()
         }
     }
 
     override fun onDestroy() {
+        enrollmentHandler.removeCallbacksAndMessages(null)
         networkExecutor.shutdownNow()
         if (receiverRegistered) unregisterReceiver(voiceReceiver)
         openAiVoice.close()
@@ -241,7 +268,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Dodaj profil lokalnie")
             .setMessage("Aplikacja pobierze kilka klatek z tylnej kamery, aby utworzyć zaszyfrowany profil twarzy. Zdjęcia zostaną od razu usunięte z pamięci i nigdy nie będą wysyłane do OpenAI.")
-            .setNegativeButton("Anuluj", null)
+            .setNegativeButton("Anuluj") { _, _ -> enrollmentName = null }
+            .setOnCancelListener { enrollmentName = null }
             .setPositiveButton("Rozpocznij") { _, _ ->
                 if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) beginEnrollment(name)
                 else requestPermissions(arrayOf(Manifest.permission.CAMERA), ENROLL_CAMERA_REQUEST)
@@ -258,7 +286,7 @@ class MainActivity : Activity() {
             val ready = runCatching { faceEngine ?: LocalFaceEngine(applicationContext).also { faceEngine = it } }
             runOnUiThread {
                 if (ready.isSuccess) captureEnrollmentSample()
-                else updateResidentStatus("Nie udało się uruchomić modeli. Sprawdź wolne miejsce w pamięci tabletu.")
+                else { enrollmentName = null; updateResidentStatus("Nie udało się uruchomić modeli. Sprawdź wolne miejsce w pamięci tabletu.") }
             }
         }
     }
@@ -270,6 +298,7 @@ class MainActivity : Activity() {
             return
         }
         if (enrollmentAttempts >= ENROLLMENT_MAX_ATTEMPTS) {
+            enrollmentName = null
             updateResidentStatus("Nie zebrano dość wyraźnych ujęć. Ustaw twarz na wprost i spróbuj ponownie.")
             return
         }
@@ -403,15 +432,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun sendText(text: String) {
             if (text.isBlank() || text.length > 1000) return
-            val visionRequest = Regex("(czy mnie widzisz|co (teraz )?widzisz|co.{0,30}trzymam|co.{0,30}pokazuję|(spójrz|popatrz) na (mnie|to|przedmiot))", RegexOption.IGNORE_CASE).containsMatchIn(text)
-            if (visionRequest) {
-                runOnUiThread {
-                    pendingVisionQuestion = text
-                    stopService(android.content.Intent(this@MainActivity, DoorPresenceService::class.java))
-                    enrollmentHandler.postDelayed({ captureObjectOnce() }, 500)
-                }
-                return
-            }
+            lastConversationAt = System.currentTimeMillis()
+            MemoryDelivery.confirm(text)
             networkExecutor.execute {
                 val response = runCatching { askService(text) }
                 deliverAiResult(response.isSuccess, response.getOrNull())
@@ -451,7 +473,32 @@ class MainActivity : Activity() {
         webView.url?.startsWith("https://$appHost$assetPrefix") == true
 
     private fun askService(text: String, imageDataUrl: String? = null, purpose: String = if (imageDataUrl == null) "typed_question" else "object_question", quietHours: Boolean = false): JSONObject {
-        return DirectOpenAiClient(applicationContext).ask(text, imageDataUrl, purpose, quietHours)
+        return DirectOpenAiClient(applicationContext, TabletTools(this, ::captureForAiTool), rememberConversation = true).ask(text, imageDataUrl, purpose, quietHours)
+    }
+
+    private fun captureForAiTool(): String {
+        check(enrollmentName == null) { "enrollment_in_progress" }
+        check(!isDestroyed && !isFinishing && (webView.hasWindowFocus() || ContentActivity.visible)) { "camera_requires_foreground" }
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            val waiter = java.util.concurrent.CountDownLatch(1)
+            cameraPermissionWaiter = waiter
+            runOnUiThread { if (!isDestroyed) requestPermissions(arrayOf(Manifest.permission.CAMERA), AI_CAMERA_REQUEST) else waiter.countDown() }
+            try { waiter.await(45, java.util.concurrent.TimeUnit.SECONDS) } finally { cameraPermissionWaiter = null }
+            check(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { "camera_permission_missing" }
+        }
+        stopService(android.content.Intent(this, DoorPresenceService::class.java))
+        try {
+            Thread.sleep(500) // Allow the presence service to release Camera2.
+            val rotation = when (windowManager.defaultDisplay.rotation) {
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+            return FrontCameraCapture.capture(applicationContext, rotation)
+        } finally {
+            runOnUiThread { if (!isDestroyed && !isFinishing) AndroidGateway().startPresenceMonitor() }
+        }
     }
 
     private fun askLegacyService(text: String, imageDataUrl: String? = null, purpose: String = "typed_question", quietHours: Boolean = false): JSONObject {
@@ -485,25 +532,65 @@ class MainActivity : Activity() {
     }
 
     private fun deliverAiResult(ok: Boolean, result: JSONObject?) {
+        val recipient = result?.optString("private_recipient").orEmpty()
+        if (recipient.isNotEmpty() && !MemoryDelivery.authorized(recipient)) {
+            deliverAiResult(false, null)
+            return
+        }
         val payload = (result ?: JSONObject()).put("ok", ok)
         runOnUiThread {
             if (this::webView.isInitialized) webView.evaluateJavascript("window.onEmoAiResponse?.(${payload})", null)
+            if (VoiceEnrollmentActivity.visible) { voiceRequestPending = false; openAiVoice.stop(); return@runOnUiThread }
             if (voiceRequestPending) {
                 voiceRequestPending = false
                 if (ok) {
+                    var completedPlayback = false
                     openAiVoice.speak(result?.optString("text").orEmpty(), result?.optString("expression").orEmpty(), onStart = {
                         webView.evaluateJavascript("window.onEmoAiResponse?.(${payload});window.onIskraSpeechStart?.();", null)
+                    }, canPlay = { recipient.isEmpty() || MemoryDelivery.authorized(recipient) }, onComplete = {
+                        completedPlayback = true
+                        result?.optJSONArray("message_ids")?.let { ids -> LocalAgenda(this).use { store -> for (i in 0 until ids.length()) store.mark(ids.getString(i), "delivered") } }
                     }) {
                         webView.evaluateJavascript("window.onIskraSpeechEnd?.();", null)
-                        resumeVoiceListener()
+                        resumeVoiceListener(followUp = completedPlayback)
                     }
                 } else resumeVoiceListener()
             }
         }
     }
 
-    private fun resumeVoiceListener() {
-        sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_RESUME).setPackage(packageName))
+    private fun resumeVoiceListener(followUp: Boolean = false) {
+        sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_RESUME).setPackage(packageName).putExtra("followup", followUp))
+    }
+
+    private fun canAnnounce(): Boolean = !isDestroyed && webView.hasWindowFocus() && !quietHoursNow() &&
+        !voiceRequestPending && !openAiVoice.isBusy && System.currentTimeMillis() - lastConversationAt > 15000
+
+    private fun announce(text: String, completed: () -> Unit = {}) {
+        sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_PAUSE).setPackage(packageName))
+        openAiVoice.speak(text.take(1500), "curious", canPlay = { !quietHoursNow() && !isDestroyed }, onComplete = completed) { resumeVoiceListener() }
+    }
+
+    private fun checkAgenda() {
+        AgendaReminderReceiver.notifyDue(this)
+        if (!canAnnounce()) return
+        val due = LocalAgenda(this).use { it.due(true) }
+        if (due.length() > 0) {
+            val item = due.getJSONObject(0)
+            val whenText = java.time.OffsetDateTime.parse(item.getString("due_at")).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM 'o' HH:mm", Locale.forLanguageTag("pl-PL")))
+            announce("Przypomnienie: ${item.getString("text")}. Termin: $whenText.") {
+                LocalAgenda(this).use { it.mark(item.getString("id"), "delivered") }
+            }
+        }
+    }
+
+    private fun offerMessages(personId: String, name: String) {
+        if (!canAnnounce()) return
+        val messages = LocalAgenda(this).use { it.messages(personId) }
+        if (messages.length() == 0) return
+        MemoryDelivery.offer(personId)
+        lastMessageOffers[personId] = System.currentTimeMillis()
+        announce("$name, mam dla ciebie wiadomości. Czy je odczytać? Powiedz: ISKRA, odczytaj wiadomości.")
     }
 
     private fun quietHoursNow(): Boolean {
@@ -621,6 +708,7 @@ class MainActivity : Activity() {
         const val MICROPHONE_REQUEST = 1003
         const val ENROLL_CAMERA_REQUEST = 1004
         const val PRESENCE_CAMERA_REQUEST = 1005
+        const val AI_CAMERA_REQUEST = 1006
         const val ENROLLMENT_REQUIRED_SAMPLES = 3
         const val ENROLLMENT_MAX_ATTEMPTS = 10
     }
