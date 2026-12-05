@@ -120,7 +120,10 @@ class IskraVoiceService : Service(), RecognitionListener {
 
     override fun onPartialResult(hypothesis: String?) {
         val phrase = text(hypothesis)
-        if (voiceEnrollmentId != null) return
+        if (voiceEnrollmentId != null) {
+            if (FollowUpWindow.isStop(phrase)) finishVoiceEnrollment("cancelled")
+            return
+        }
         if (questionPending) return
         if (FollowUpWindow.isStop(phrase) && (awaitingQuestion || followUp.active(SystemClock.elapsedRealtime()))) { stopConversation(); return }
         if (phrase.isNotBlank()) followUp.beginSpeech(SystemClock.elapsedRealtime())
