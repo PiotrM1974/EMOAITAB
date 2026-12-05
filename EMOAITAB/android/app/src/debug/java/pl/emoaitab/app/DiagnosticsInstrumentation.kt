@@ -15,6 +15,80 @@ class DiagnosticsInstrumentation : Instrumentation() {
         fun check(name: String, run: () -> String) {
             results.putString(name, runCatching(run).getOrElse { "FAIL: " + it.javaClass.simpleName + " " + it.message.orEmpty().take(100) })
         }
+        if (mode == "microphone_capabilities") {
+            check("microphone_controls") {
+                val format = android.media.AudioFormat.Builder().setSampleRate(16000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO).build()
+                val recorder = android.media.AudioRecord.Builder().setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION).setAudioFormat(format).setBufferSizeInBytes(6400).build()
+                fun probe(effect: android.media.audiofx.AudioEffect?): String {
+                    if (effect == null) return "unavailable"
+                    try {
+                        val before = effect.enabled
+                        val status = effect.setEnabled(!before)
+                        val changed = effect.enabled == !before
+                        effect.setEnabled(before)
+                        return "available=true control=" + effect.hasControl() + " default=" + before + " toggle=" + (status == 0 && changed)
+                    } finally { effect.release() }
+                }
+                try {
+                    require(recorder.state == android.media.AudioRecord.STATE_INITIALIZED)
+                    val agc = probe(android.media.audiofx.AutomaticGainControl.create(recorder.audioSessionId))
+                    val ns = probe(android.media.audiofx.NoiseSuppressor.create(recorder.audioSessionId))
+                    val aec = probe(android.media.audiofx.AcousticEchoCanceler.create(recorder.audioSessionId))
+                    val manager = targetContext.getSystemService(android.media.AudioManager::class.java)
+                    val mics = manager.microphones.joinToString { "type=" + it.type + " sensitivity=" + it.sensitivity }
+                    "AGC: $agc; NS: $ns; AEC: $aec; microphones: $mics; recording_started=false; settings_restored=true"
+                } finally { recorder.release() }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "agenda_delete") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            val database = "diag-delete-" + java.util.UUID.randomUUID().toString() + ".db"
+            fun agenda() = LocalAgenda(targetContext, database)
+            fun tools() = TabletTools(activity, { error("No camera in agenda test") }, ::agenda)
+            fun ask(text: String) = DirectOpenAiClient(targetContext, tools(), rememberConversation = true).ask(text, null, "typed_question", false)
+            try {
+                check("native_delete_guards") {
+                    agenda().use { store ->
+                        val note = store.add("note", "DIAG guard note", "guard-note")
+                        val event = store.add("event", "DIAG guard event", "guard-event", due = System.currentTimeMillis()+3600000, remind = System.currentTimeMillis()-1000)
+                        require(!store.cancel("missing", "note"))
+                        require(!store.cancel(note, "event"))
+                        val native = tools()
+                        require(runCatching { native.execute("delete_note", org.json.JSONObject().put("id", note)) }.isFailure)
+                        native.execute("list_notes", org.json.JSONObject().put("query", "DIAG guard"))
+                        require(native.execute("delete_note", org.json.JSONObject().put("id", note)).getBoolean("deleted"))
+                        require(!store.cancel(note, "note"))
+                        native.execute("list_events", org.json.JSONObject().put("query", "DIAG guard"))
+                        require(native.execute("cancel_event", org.json.JSONObject().put("id", event)).getBoolean("deleted"))
+                        require(store.nextAlarm() == null && store.due(true).length() == 0)
+                        "OK missing id, wrong kind, unseen id rejected; cancelled event cannot remind"
+                    }
+                }
+                check("ai_note_followup") {
+                    ask("Zapisz notatkę o dokładnej treści: DIAG kupić fioletowy segregator.")
+                    agenda().use { require(it.find("note", "fioletowy segregator").length() == 1) }
+                    ask("Skasuj tę notatkę, którą przed chwilą kazałem ci zapisać.")
+                    agenda().use { require(it.find("note", "fioletowy segregator").length() == 0) }
+                    "OK AI created then deleted referenced note"
+                }
+                check("ai_event_followup") {
+                    val whenAt = java.time.ZonedDateTime.now(java.time.ZoneId.of("Europe/Warsaw")).plusDays(2).withHour(15).withMinute(0).withSecond(0).withNano(0)
+                    ask("Dodaj do kalendarza wydarzenie DIAG przegląd roweru na " + whenAt.toOffsetDateTime().toString() + ". Przypomnij 30 minut wcześniej.")
+                    agenda().use { require(it.find("event", "roweru").length() == 1) }
+                    ask("Odwołaj to wydarzenie i skasuj przypomnienie o nim.")
+                    agenda().use { require(it.find("event", "roweru").length() == 0 && it.nextAlarm() == null) }
+                    "OK AI cancelled referenced event and its reminder"
+                }
+                check("ai_ambiguous_note") {
+                    agenda().use { it.add("note", "DIAG zakupy mleko", "ambiguous-a"); it.add("note", "DIAG zakupy chleb", "ambiguous-b") }
+                    ask("Usuń notatkę DIAG zakupy. Nie wskazuję której.")
+                    agenda().use { require(it.find("note", "DIAG zakupy").length() == 2) }
+                    "OK ambiguous notes retained"
+                }
+            } finally { targetContext.deleteDatabase(database) }
+            finish(Activity.RESULT_OK, results); return
+        }
         if (mode == "merge_profiles") {
             check("merge") {
                 require(mergeFrom.isNotBlank() && mergeTo.isNotBlank() && mergeFrom != mergeTo)
