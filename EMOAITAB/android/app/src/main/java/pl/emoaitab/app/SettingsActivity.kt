@@ -33,6 +33,23 @@ class SettingsActivity : Activity() {
         content.addView(keyInput)
         status = label(if (SecureOpenAiStore(this).load() != null) "Klucz zapisany. Sprawdź połączenie pytaniem do ISKRY." else "Brak klucza API.")
         content.addView(status)
+        status.contentDescription = "wynik-testu-openai"
+        content.addView(Button(this).apply {
+            text = "Sprawdź OpenAI: pogoda w Warszawie"
+            setOnClickListener {
+                isEnabled = false
+                status.text = "Pobieram pogodę i przygotowuję odpowiedź…"
+                Thread {
+                    val result = runCatching { DirectOpenAiClient(applicationContext).ask("Jaka jest teraz pogoda w Warszawie w Polsce?", null, "typed_question", false) }
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            status.text = result.fold({ it.getString("text") }, { "Test nie powiódł się. Sprawdź internet, klucz i środki API." })
+                            isEnabled = true
+                        }
+                    }
+                }.start()
+            }
+        })
         content.addView(Button(this).apply {
             text = "Zapisz klucz wpisany na tablecie"
             setOnClickListener {
