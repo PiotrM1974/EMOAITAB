@@ -118,6 +118,7 @@ class MainActivity : Activity() {
             }
         }
         setContentView(webView)
+        webView.post { applyImmersiveMode() }
         webView.loadUrl("https://$appHost/assets/iskra/index.html")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, IntentFilter().apply {
             addAction(IskraVoiceService.ACTION_STATE)
@@ -144,6 +145,26 @@ class MainActivity : Activity() {
             override fun onError(utteranceId: String?, errorCode: Int) { runOnUiThread { resumeVoiceListener() } }
         })
         requestWakeWordPermissionIfNeeded()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveMode()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(android.view.WindowInsets.Type.systemBars())
+                controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
     }
 
     override fun onBackPressed() {
@@ -574,4 +595,3 @@ class MainActivity : Activity() {
         const val ENROLLMENT_MAX_ATTEMPTS = 10
     }
 }
-
