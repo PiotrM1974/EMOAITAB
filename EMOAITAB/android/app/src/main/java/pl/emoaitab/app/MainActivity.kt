@@ -48,9 +48,10 @@ class MainActivity : Activity() {
     private val appHost = "appassets.androidplatform.net"
     private val assetPrefix = "/assets/iskra/"
     private var voiceRequestPending = false
+    private var pendingVisionQuestion: String? = null
     private var receiverRegistered = false
-    private var textToSpeech: TextToSpeech? = null
-    private var ttsReady = false
+    private val openAiVoice by lazy { OpenAiVoice(applicationContext) }
+
     private var faceEngine: LocalFaceEngine? = null
     private var enrollmentName: String? = null
     private var enrollmentAttempts = 0
@@ -131,23 +132,7 @@ class MainActivity : Activity() {
             addAction(DoorPresenceService.ACTION_PERSON_ENTERED)
         })
         receiverRegistered = true
-        textToSpeech = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val locale = Locale("pl", "PL")
-                ttsReady = textToSpeech?.setLanguage(locale)?.let { it >= TextToSpeech.LANG_AVAILABLE } == true
-            }
-        }
-        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = Unit
-            override fun onDone(utteranceId: String?) { runOnUiThread { resumeVoiceListener() } }
-            @Deprecated("Deprecated in API 21")
-            override fun onError(utteranceId: String?) { runOnUiThread { resumeVoiceListener() } }
-            override fun onError(utteranceId: String?, errorCode: Int) { runOnUiThread { resumeVoiceListener() } }
-        })
         requestWakeWordPermissionIfNeeded()
-        if (intent.getBooleanExtra("usbConfiguration", false)) {
-            startActivityForResult(android.content.Intent(this, SettingsActivity::class.java), SETTINGS_REQUEST)
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -187,7 +172,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == CAMERA_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) captureObjectOnce()
-            else deliverAiResult(false, null)
+            else { pendingVisionQuestion = null; AndroidGateway().startPresenceMonitor(); deliverAiResult(false, null) }
         } else if (requestCode == MICROPHONE_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceService()
         } else if (requestCode == ENROLL_CAMERA_REQUEST) {
@@ -201,8 +186,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         networkExecutor.shutdownNow()
         if (receiverRegistered) unregisterReceiver(voiceReceiver)
-        textToSpeech?.stop()
-        textToSpeech?.shutdown()
+        openAiVoice.close()
+
         runCatching { faceEngine?.close() }
         if (this::webView.isInitialized) webView.destroy()
         super.onDestroy()
@@ -389,9 +374,7 @@ class MainActivity : Activity() {
             if (!isTrustedAppPage() || text.isBlank() || text.length > 1500) return
             runOnUiThread {
                 sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_PAUSE).setPackage(packageName))
-                if (!ttsReady) { resumeVoiceListener(); return@runOnUiThread }
-                val status = textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "emoaitab-resident-greeting")
-                if (status != TextToSpeech.SUCCESS) resumeVoiceListener()
+                openAiVoice.speak(text, "happy") { resumeVoiceListener() }
             }
         }
 
@@ -414,6 +397,15 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun sendText(text: String) {
             if (text.isBlank() || text.length > 1000) return
+            val visionRequest = Regex("(czy mnie widzisz|co (teraz )?widzisz|co.{0,30}trzymam|co.{0,30}pokazuję|(spójrz|popatrz) na (mnie|to|przedmiot))", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            if (visionRequest) {
+                runOnUiThread {
+                    pendingVisionQuestion = text
+                    stopService(android.content.Intent(this@MainActivity, DoorPresenceService::class.java))
+                    enrollmentHandler.postDelayed({ captureObjectOnce() }, 500)
+                }
+                return
+            }
             networkExecutor.execute {
                 val response = runCatching { askService(text) }
                 deliverAiResult(response.isSuccess, response.getOrNull())
@@ -486,9 +478,13 @@ class MainActivity : Activity() {
             if (this::webView.isInitialized) webView.evaluateJavascript("window.onEmoAiResponse?.(${payload})", null)
             if (voiceRequestPending) {
                 voiceRequestPending = false
-                if (ok && ttsReady) {
-                    val speechStatus = textToSpeech?.speak(result?.optString("text").orEmpty(), TextToSpeech.QUEUE_FLUSH, null, "emoaitab-voice-answer")
-                    if (speechStatus != TextToSpeech.SUCCESS) resumeVoiceListener()
+                if (ok) {
+                    openAiVoice.speak(result?.optString("text").orEmpty(), result?.optString("expression").orEmpty(), onStart = {
+                        webView.evaluateJavascript("window.onEmoAiResponse?.(${payload});window.onIskraSpeechStart?.();", null)
+                    }) {
+                        webView.evaluateJavascript("window.onIskraSpeechEnd?.();", null)
+                        resumeVoiceListener()
+                    }
                 } else resumeVoiceListener()
             }
         }
@@ -500,7 +496,10 @@ class MainActivity : Activity() {
 
     private fun askAboutObject(jpegBase64: String) {
         networkExecutor.execute {
-            val result = runCatching { askService("Opisz krótko przedmiot widoczny na zdjęciu. Jeśli nie da się go rozpoznać, powiedz to wprost.", "data:image/jpeg;base64,$jpegBase64") }
+            val question = pendingVisionQuestion ?: "Opisz krótko przedmiot widoczny na zdjęciu. Jeśli nie da się go rozpoznać, powiedz to wprost."
+            pendingVisionQuestion = null
+            val result = runCatching { askService(question, "data:image/jpeg;base64,$jpegBase64") }
+
             deliverAiResult(result.isSuccess, result.getOrNull())
         }
     }
@@ -539,6 +538,7 @@ class MainActivity : Activity() {
                 camera?.close()
                 reader.close()
                 thread.quitSafely()
+                if (onCaptured == null) runOnUiThread { AndroidGateway().startPresenceMonitor() }
             }
             reader.setOnImageAvailableListener({ source ->
                 val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
@@ -588,6 +588,7 @@ class MainActivity : Activity() {
             }, handler)
         } catch (_: Exception) {
             thread.quitSafely()
+            if (onCaptured == null) runOnUiThread { AndroidGateway().startPresenceMonitor() }
             if (onCaptured != null) onCaptured(null) else deliverAiResult(false, null)
         }
     }
