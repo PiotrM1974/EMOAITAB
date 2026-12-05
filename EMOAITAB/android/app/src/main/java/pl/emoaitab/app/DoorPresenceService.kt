@@ -31,12 +31,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
 
-/** Door-facing camera pipeline. Frames and bitmaps are transient and stay on-device. */
+/** Conversation-only front camera. Legacy class name retained for upgrade compatibility. */
 class DoorPresenceService : Service() {
     private val inference = Executors.newSingleThreadExecutor()
     private val processing = AtomicBoolean(false)
-    private val classifier = DoorCrossingClassifier()
-    private val tracks = linkedMapOf<String, Track>()
+    private var conversationEpoch = 0L
     private var engine: LocalFaceEngine? = null
     private var store: EntryPresenceStore? = null
     private var cameraThread: HandlerThread? = null
@@ -51,12 +50,16 @@ class DoorPresenceService : Service() {
     private var profilesLoadedAt = 0L
     @Volatile private var analyzedFrames = 0L
     @Volatile private var lastAnalysisMs = 0L
+    private var sensorOrientation = 0
+    @Volatile private var detectedFaces = 0
     private var candidateId: String? = null
     private var candidateFrames = 0
 
     override fun onCreate() {
         super.onCreate()
         startForegroundCompat()
+        conversationEpoch = ConversationFace.epoch
+        if (!ConversationFace.active) { stopSelf(); return }
         store = EntryPresenceStore(applicationContext)
         cameraThread = HandlerThread("emoaitab-door-camera").apply { start() }
         cameraHandler = Handler(cameraThread!!.looper)
@@ -71,18 +74,18 @@ class DoorPresenceService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startForegroundCompat() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Lokalne rozpoznawanie przy wejściu", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "Rozpoznawanie rozmówcy", NotificationManager.IMPORTANCE_LOW)
         )
         val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else {
             @Suppress("DEPRECATION") Notification.Builder(this)
         }.setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("EMOAITAB obserwuje wejście lokalnie")
+            .setContentTitle("ISKRA rozpoznaje rozmówcę lokalnie")
             .setContentText("Obraz nie opuszcza tabletu")
             .setOngoing(true)
             .build()
@@ -91,7 +94,7 @@ class DoorPresenceService : Service() {
     }
 
     private fun openDoorCamera() {
-        if (closed) return
+        if (closed || !ConversationFace.active || conversationEpoch != ConversationFace.epoch) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { stopSelf(); return }
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         val cameraId = manager.cameraIdList.firstOrNull { id ->
@@ -99,6 +102,7 @@ class DoorPresenceService : Service() {
                 android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
         } ?: run { stopSelf(); return }
         val characteristics = manager.getCameraCharacteristics(cameraId)
+        sensorOrientation = characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
         val sizes = characteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(android.graphics.ImageFormat.YUV_420_888)?.toList().orEmpty()
         val size = sizes.filter { it.width <= 1280 && it.height <= 720 }
@@ -153,15 +157,18 @@ class DoorPresenceService : Service() {
     }
 
     private fun processFrame(frame: YuvFrame) {
-        val bitmap = frame.toBitmap()
+        val raw = frame.toBitmap()
+        val displayRotation = getSystemService(android.view.WindowManager::class.java).defaultDisplay.rotation * 90
+        val degrees = (sensorOrientation + displayRotation) % 360
+        val bitmap = if (degrees == 0) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }, true).also { raw.recycle() }
         try {
             if (SystemClock.elapsedRealtime() - profilesLoadedAt > 5000 || profilesLoadedAt == 0L) {
                 cachedPeople = store?.people.orEmpty().filter { it.embedding != null }
                 profilesLoadedAt = SystemClock.elapsedRealtime()
             }
             val people = cachedPeople
-            val active = mutableSetOf<String>()
             val faces = engine?.detect(bitmap).orEmpty()
+            detectedFaces = faces.size
             var visibleId: String? = null
             var visibleName = ""
             for (face in faces) {
@@ -177,43 +184,14 @@ class DoorPresenceService : Service() {
                 if (ranked.size > 1 && best.second - ranked[1].second < 0.08) continue
                 val match = best.first
                 if (faces.size == 1) { visibleId = match.personId; visibleName = match.displayName }
-                val centerX = (face.x + face.width / 2) / bitmap.width
-                val centerY = (face.y + face.height / 2) / bitmap.height
-                val track = findTrack(match.personId, centerX, centerY) ?: Track(UUID.randomUUID().toString(), match.personId, centerX, centerY, SystemClock.elapsedRealtime()).also {
-                    tracks[it.id] = it
-                }
-                track.x = centerX
-                track.y = centerY
-                track.lastSeenMs = SystemClock.elapsedRealtime()
-                active += track.id
-                val signedDoorDistance = centerY - DOOR_LINE_Y
-                val crossing = classifier.observe(track.id, signedDoorDistance.toDouble(), face.confidence.toDouble(), track.lastSeenMs)
-                if (crossing != null) recordCrossing(match.personId, match.displayName, crossing)
+
             }
             if (visibleId != null && visibleId == candidateId) candidateFrames++ else { candidateId = visibleId; candidateFrames = if (visibleId == null) 0 else 1 }
-            sendBroadcast(Intent(ACTION_PERSON_VISIBLE).setPackage(packageName)
-                .putExtra("personId", if (candidateFrames >= 3) visibleId else "")
-                .putExtra("displayName", if (candidateFrames >= 3) visibleName else ""))
-            val expired = tracks.values.filter { SystemClock.elapsedRealtime() - it.lastSeenMs > TRACK_TTL_MS }.map { it.id }
-            expired.forEach { id -> classifier.forgetTrack(id); tracks.remove(id) }
+            ConversationFace.observe(conversationEpoch, if (candidateFrames >= 3) visibleId else null, if (candidateFrames >= 3) visibleName else "")
+
         } finally { bitmap.recycle() }
     }
 
-    private fun findTrack(personId: String, x: Float, y: Float): Track? = tracks.values
-        .asSequence().filter { it.personId == personId && SystemClock.elapsedRealtime() - it.lastSeenMs <= TRACK_TTL_MS }
-        .minByOrNull { hypot((it.x - x).toDouble(), (it.y - y).toDouble()) }
-        ?.takeIf { hypot((it.x - x).toDouble(), (it.y - y).toDouble()) < TRACK_DISTANCE }
-
-    private fun recordCrossing(personId: String, displayName: String, crossing: DoorCrossingClassifier.Direction) {
-        val direction = if (crossing == DoorCrossingClassifier.Direction.INBOUND) EntryTransition.Direction.INBOUND else EntryTransition.Direction.OUTBOUND
-        val eventId = UUID.randomUUID().toString().replace("-", "")
-        val result = runCatching { store?.recordTransition(personId, eventId, direction, true, System.currentTimeMillis()) }.getOrNull() ?: return
-        if (!result.greet || !store?.claimGreeting(eventId).orFalse()) return
-        sendBroadcast(Intent(ACTION_PERSON_ENTERED).setPackage(packageName)
-            .putExtra("eventId", eventId).putExtra("personId", personId).putExtra("displayName", displayName))
-    }
-
-    private fun Boolean?.orFalse() = this == true
     private fun cosine(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size || a.isEmpty()) return -1f
         var value = 0.0
@@ -257,7 +235,6 @@ class DoorPresenceService : Service() {
         }
     }
 
-    private data class Track(val id: String, val personId: String, var x: Float, var y: Float, var lastSeenMs: Long)
 
     override fun onDestroy() {
         closed = true
@@ -272,7 +249,7 @@ class DoorPresenceService : Service() {
     }
 
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
-        writer.println("closed=$closed processing=${processing.get()} analyzedFrames=$analyzedFrames lastAnalysisMs=$lastAnalysisMs")
+        writer.println("conversationActive=${ConversationFace.active} session=$conversationEpoch closed=$closed processing=${processing.get()} analyzedFrames=$analyzedFrames lastAnalysisMs=$lastAnalysisMs detectedFaces=$detectedFaces")
     }
 
     companion object {
