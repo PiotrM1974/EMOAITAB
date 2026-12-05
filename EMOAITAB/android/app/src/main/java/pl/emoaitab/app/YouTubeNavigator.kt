@@ -23,14 +23,14 @@ class YouTubeNavigator(private val activity: Activity) {
         val uri = Uri.parse("https://www.youtube.com/results").buildUpon().appendQueryParameter("search_query", query).build()
         ui { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(PACKAGE)) }
         val deadline = SystemClock.elapsedRealtime() + 12000
-        while ((!service.youtubeSearchReady(query) || service.youtubeResults().isEmpty()) && SystemClock.elapsedRealtime() < deadline) Thread.sleep(400)
+        while (!service.youtubeSearchReady(query) && SystemClock.elapsedRealtime() < deadline) Thread.sleep(400)
         check(service.youtubeSearchReady(query)) { "youtube_search_not_ready" }
         // The query field can update before its result rows. Allow the new list to settle.
         Thread.sleep(1200)
         ui { service.youtubeControl("close_miniplayer") }
-        repeat(3) {
-            service.youtubeResults().forEach { label -> if (label !in candidates.values && candidates.size < 8) candidates[(candidates.size+1).toString()] = label }
-            if (candidates.size < 5 && ui { service.youtubeControl("results_down") }) Thread.sleep(800)
+        repeat(6) { page ->
+            service.youtubeResults().forEach { label -> if (candidates.values.none { YouTubePolicy.resultKey(it) == YouTubePolicy.resultKey(label) } && candidates.size < 8) candidates[(candidates.size+1).toString()] = label }
+            if (page < 5 && candidates.size < 5 && ui { service.youtubeControl("results_down") }) Thread.sleep(800)
         }
         searchedAt = SystemClock.elapsedRealtime()
         return JSONObject().put("ok", candidates.isNotEmpty()).put("query", query).put("results", JSONArray().also { out ->
@@ -42,7 +42,7 @@ class YouTubeNavigator(private val activity: Activity) {
         require(SystemClock.elapsedRealtime()-searchedAt < 120000) { "search_expired" }
         val service = TabletAccessibilityService.current ?: error("accessibility_unavailable")
         var selected = false
-        for (attempt in 0..4) {
+        for (attempt in 0..6) {
             if (ui { service.youtubeSelect(label) }) { selected = true; break }
             if (!ui { service.youtubeControl("results_up") }) break
             Thread.sleep(600)
