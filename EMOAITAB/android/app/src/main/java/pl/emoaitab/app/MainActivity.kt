@@ -439,6 +439,12 @@ class MainActivity : Activity() {
                 startActivityForResult(android.content.Intent(this@MainActivity, SettingsActivity::class.java), SETTINGS_REQUEST)
             }
         }
+
+        @JavascriptInterface fun openWifiUpdate() {
+            runOnUiThread {
+                if (isTrustedAppPage()) startActivity(android.content.Intent(this@MainActivity, WifiUpdateActivity::class.java))
+            }
+        }
     }
 
     private fun isTrustedAppPage(): Boolean =
