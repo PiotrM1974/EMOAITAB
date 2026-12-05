@@ -56,3 +56,14 @@ Na A9 pakiet Panelu komputera `com.galaxytaba9.usbmonitor` został zatrzymany i 
 
 Mikrofon ma przyznane uprawnienie Androida; kamera pozostaje nieprzyznana. Nie dodano profilu domownika ani nie sprawdzono jeszcze rozpoznawania przy drzwiach, wakeword, AI, pogody i reakcji w pełnym przepływie. APK z poprawkami ma 138 434 491 bajtów, SHA-256 `425C4A27663549DD18D146D2AD0E9898ABE911E2AA7D4E5B0A58CC4D1291DCBC`. To nadal build debug, bez podpisu wydaniowego.
 
+## Samodzielne OpenAI i konfiguracja USB — 2026-12-05
+
+Zgodnie z decyzją użytkownika klucz OpenAI jest teraz szyfrowany na tablecie (AES-GCM, Android Keystore), a pytania idą bezpośrednio do Responses API. Domyślny model: gpt-4.1-mini; obraz i uporządkowana mimika. Dotychczasowy serwer nie jest wymagany przez aktywny przepływ Androida. Klucza nie przekazuje się do WebView.
+
+Panel Windows: windows/ISKRA-USB.cmd (PowerShell WinForms, bez instalowania zależności). Wybierz tablet, otwórz konfigurację, przepisz kod z tabletu, wklej klucz i wyślij. Potem na tablecie Wróć do ISKRY. ADB używa dynamicznego portu, klucz jest wysyłany w pamięci, bez pliku i argumentów procesu. Odbiornik działa na loopback wyłącznie w ustawieniach; kod sesji, pięć prób, pięć minut oraz pięć sekund na całe żądanie. Po opuszczeniu ustawień zamyka się.
+
+Weryfikacja: build debug udany, instalacja A9 udana, oczy pełnoekranowe widoczne, gest ustawień działa; błędny kod USB zwraca ERROR i nie zapisuje magazynu klucza; po zamknięciu ustawień tunel zwraca EOF. Składnia panelu i dostępność WinForms/ADB sprawdzone. Przegląd kodu wykrył i poprawiono limity czasu procesów ADB i wolnych żądań. Nie wykonano jeszcze prawdziwego żądania OpenAI ani transferu prawdziwego klucza — klucz wpisuje użytkownik w panelu. Kamera, wakeword, identyfikacja i powitania nadal wymagają prób funkcjonalnych.
+
+Naprawiono awarię pełnego ekranu: ukrywanie pasków Androida następuje po utworzeniu widoku. Usunięto dolny napis i wyłączono domyślne niebieskie podświetlenie dotknięcia WebView. Pakiet Wredek odinstalowano z danymi na polecenie użytkownika.
+
+Dokumentacja modelu: https://developers.openai.com/api/docs/models/gpt-4.1-mini
