@@ -13,6 +13,31 @@ class DiagnosticsInstrumentation : Instrumentation() {
         fun check(name: String, run: () -> String) {
             results.putString(name, runCatching(run).getOrElse { "FAIL: " + it.javaClass.simpleName + " " + it.message.orEmpty().take(100) })
         }
+        if (mode == "face_performance") {
+            check("face_inference_and_close") {
+                val bitmap = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.GRAY)
+                val engine = LocalFaceEngine(targetContext)
+                try {
+                    engine.detect(bitmap)
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    repeat(10) { engine.detect(bitmap) }
+                    val average = (android.os.SystemClock.elapsedRealtime() - start) / 10
+                    val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+                    val ready = java.util.concurrent.CountDownLatch(1)
+                    val runner = Thread {
+                        ready.countDown()
+                        try { repeat(10) { engine.detect(bitmap) } } catch (error: Throwable) {
+                            if (error !is IllegalStateException || error.message != "Face engine closed") errors.add(error)
+                        }
+                    }
+                    runner.start(); ready.await(); engine.close(); runner.join(5000)
+                    require(!runner.isAlive && errors.isEmpty()) { "Concurrent native close failed" }
+                    "OK average_detection_ms=$average; concurrent close safe"
+                } finally { engine.close(); bitmap.recycle() }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
         if (mode == "speaker") {
             check("speaker_model") { org.vosk.SpeakerModel(SpeakerModelFiles.prepare(targetContext).absolutePath).use { "OK local speaker model loaded" } }
             check("encrypted_voice_profile") {
