@@ -12,8 +12,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Stores only the private service URL and device token; the OpenAI API key never reaches disk. */
-class SecureDeviceStore(context: Context) {
-    private val preferences = context.getSharedPreferences("emoaitab-device", Context.MODE_PRIVATE)
+class SecureDeviceStore(context: Context, storeName: String = "emoaitab-device") {
+    private val preferences = context.getSharedPreferences(storeName, Context.MODE_PRIVATE)
 
     @Synchronized fun save(endpoint: String, deviceToken: String) {
         require(endpoint.startsWith("https://")) { "Service endpoint must use HTTPS" }
