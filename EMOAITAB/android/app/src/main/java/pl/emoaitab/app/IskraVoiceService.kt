@@ -27,6 +27,8 @@ class IskraVoiceService : Service(), RecognitionListener {
     private var voiceEnrollmentId: String? = null
     private val voiceSamples = mutableListOf<FloatArray>()
     private var enrollmentListening = false
+    @Volatile private var speakerDiagnostic = "no_utterance_yet"
+    @Volatile private var deliveredSpeakerDiagnostic = "no_question_yet"
     private var latestSpeaker: EntryPresenceStore.PersonProfile? = null
     private var recognizer: Recognizer? = null
     private var speech: IskraAudioInput? = null
@@ -161,10 +163,12 @@ class IskraVoiceService : Service(), RecognitionListener {
             return
         }
         latestSpeaker = null
+        speakerDiagnostic = "frames=$frames vector=${vector != null} reason=" + if (vector == null) "no_vector" else if (frames < 150) "too_short" else "matching"
         if (vector != null && frames >= 150) runCatching {
             EntryPresenceStore(this).use { store ->
                 val ranked = store.voiceProfiles.map { it to VoiceMatchPolicy.cosine(vector, it.embedding) }.sortedByDescending { it.second }
                 if (ranked.isNotEmpty() && VoiceMatchPolicy.confident(ranked[0].second, ranked.getOrNull(1)?.second ?: -1.0)) latestSpeaker = ranked[0].first
+                speakerDiagnostic = "frames=$frames profiles=${ranked.size} best=${ranked.firstOrNull()?.second} second=${ranked.getOrNull(1)?.second} matched=${latestSpeaker != null}"
             }
         }
         if (containsWake(text(json))) openWakeAudio(json)
@@ -219,6 +223,7 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     private fun deliverQuestion(question: String) {
+        deliveredSpeakerDiagnostic = speakerDiagnostic
         VoiceIdentity.set(latestSpeaker?.personId, latestSpeaker?.displayName)
         followUp.close()
         awaitingQuestion = false
@@ -296,6 +301,7 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>?) {
+        writer.println("lastSpeaker=$speakerDiagnostic deliveredSpeaker=$deliveredSpeakerDiagnostic")
         writer.println("noiseSuppression=${speech?.noiseSuppression} echoCancellation=${speech?.echoCancellation} rmsDb=${speech?.rmsDb} clippingPercent=${speech?.clippedPercent}")
         writer.println("recognizerReady=${recognizer != null} speakerReady=$speakerReady questionPending=$questionPending awaitingQuestion=$awaitingQuestion followUp=${followUp.active(SystemClock.elapsedRealtime())} enrollmentActive=${voiceEnrollmentId != null} enrollmentListening=$enrollmentListening")
     }
