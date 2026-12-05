@@ -14,7 +14,7 @@ Samodzielna wersja ISKRY przygotowywana do instalacji na Samsung Galaxy Tab A9.
 
 ## Stan
 
-Wersja debug 0.5.0 (7) działa na fizycznym Galaxy Tab A9. Przesłanie aktualizacji przez Wi-Fi i zgodność SHA-256 zainstalowanego APK potwierdzono 2026-12-05. Cały projekt nadal nie spełnia wszystkich założeń — patrz [audyt](docs/AUDYT-2026-12-05.md).
+Wersja debug 0.6.0 (8) działa na fizycznym Galaxy Tab A9. Przesłanie aktualizacji przez Wi-Fi i zgodność SHA-256 zainstalowanego APK potwierdzono 2026-12-05. Cały projekt nadal nie spełnia wszystkich założeń — patrz [audyt](docs/AUDYT-2026-12-05.md).
 
 - [Aktualizowanie przez Wi-Fi](docs/AKTUALIZACJE-WIFI.md)
 - [Przejęcie projektu przez Codex na innym komputerze](docs/CODEX-PRZEJECIE.md)
@@ -27,3 +27,5 @@ Wersja debug 0.5.0 (7) działa na fizycznym Galaxy Tab A9. Przesłanie aktualiza
 - [Dokładniejszy odsłuch i usuwanie notatek/kalendarza — 0.5.0](docs/ODSLUCH-I-USUWANIE-0.5.0.md)
 
 Po zgodzie użytkownika dźwięk aktywnego polecenia jest transkrybowany przez OpenAI; czuwanie i nauka głosu pozostają lokalne.
+
+- [Mapy, pierwszeństwo głosu i ograniczenie kosztów — 0.6.0; także otwarte problemy](docs/MAPY-I-KOSZTY-0.6.0.md)
