@@ -199,6 +199,7 @@ class IskraVoiceService : Service(), RecognitionListener {
     private fun activateWake() {
         wakeWindowUntil = SystemClock.elapsedRealtime() + WAKE_WINDOW_MS
         awaitingQuestion = true
+        main.postDelayed({ if (awaitingQuestion && !questionPending && SystemClock.elapsedRealtime() >= wakeWindowUntil) stopConversation() }, WAKE_WINDOW_MS + 100)
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "wake"))
     }
 
@@ -264,6 +265,7 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
+        ConversationFace.end(this)
         speakerReady = false
         main.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(resumeReceiver) }
