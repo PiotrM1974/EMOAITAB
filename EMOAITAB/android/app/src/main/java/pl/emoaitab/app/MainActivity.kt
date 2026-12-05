@@ -145,6 +145,9 @@ class MainActivity : Activity() {
             override fun onError(utteranceId: String?, errorCode: Int) { runOnUiThread { resumeVoiceListener() } }
         })
         requestWakeWordPermissionIfNeeded()
+        if (intent.getBooleanExtra("usbConfiguration", false)) {
+            startActivityForResult(android.content.Intent(this, SettingsActivity::class.java), SETTINGS_REQUEST)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -175,7 +178,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == SETTINGS_REQUEST && resultCode == RESULT_OK && this::webView.isInitialized) {
-            webView.evaluateJavascript("window.iskraApiConfigured=true;document.getElementById('api-key-status').textContent='Połączono z prywatną usługą EMOAITAB.';window.onEmoAiConfigured?.();", null)
+            webView.evaluateJavascript("window.iskraApiConfigured=true;document.getElementById('api-key-status').textContent='Klucz zapisany na tablecie.';window.onEmoAiConfigured?.();", null)
         }
     }
 
@@ -349,7 +352,7 @@ class MainActivity : Activity() {
     }
 
     inner class AndroidGateway {
-        @JavascriptInterface fun isPaired(): Boolean = SecureDeviceStore(applicationContext).load() != null
+        @JavascriptInterface fun isPaired(): Boolean = SecureOpenAiStore(applicationContext).load() != null
         @JavascriptInterface fun resumeVoiceListener() = this@MainActivity.resumeVoiceListener()
 
         @JavascriptInterface fun startPresenceMonitor() {
@@ -444,6 +447,10 @@ class MainActivity : Activity() {
         webView.url?.startsWith("https://$appHost$assetPrefix") == true
 
     private fun askService(text: String, imageDataUrl: String? = null, purpose: String = if (imageDataUrl == null) "typed_question" else "object_question", quietHours: Boolean = false): JSONObject {
+        return DirectOpenAiClient(applicationContext).ask(text, imageDataUrl, purpose, quietHours)
+    }
+
+    private fun askLegacyService(text: String, imageDataUrl: String? = null, purpose: String = "typed_question", quietHours: Boolean = false): JSONObject {
         val pairing = SecureDeviceStore(applicationContext).load() ?: throw IOException("Not paired")
         val connection = URL(pairing.endpoint + "/v1/ask").openConnection() as? HttpsURLConnection
             ?: throw IOException("HTTPS is required")
