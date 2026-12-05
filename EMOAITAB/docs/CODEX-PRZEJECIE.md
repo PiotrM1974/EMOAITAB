@@ -1,0 +1,48 @@
+# Przejęcie EMOAITAB przez Codex
+
+Stan: 2026-12-05. Repozytorium: https://github.com/PiotrM1974/EMOAITAB. Projekt Android znajduje się w podkatalogu `EMOAITAB/android`, nie w katalogu głównym repozytorium. Nie przenoś automatycznie rozwiązań z historycznych planów bez sprawdzenia aktualnego kodu i poniższych decyzji.
+
+## Polecenie startowe dla Codex
+
+> Przeczytaj EMOAITAB/docs/CODEX-PRZEJECIE.md, EMOAITAB/docs/AKTUALIZACJE-WIFI.md i audyt. Sprawdź bieżący kod oraz dostępne środowisko. Przygotuj na tym komputerze budowanie i przesyłanie podpisanych aktualizacji ISKRY do Galaxy Tab A9 w tej samej sieci Wi-Fi. Przed instalowaniem brakujących narzędzi lub zależności poproś o zgodę. Zachowaj istniejący podpis aplikacji i dane tabletu. Nie odczytuj ani nie zapisuj w repozytorium klucza OpenAI. Kontynuuj projekt zgodnie z najnowszymi decyzjami użytkownika, weryfikuj wyniki i synchronizuj zatwierdzone zakresem zmiany do repozytorium.
+
+## Środowisko na nowym komputerze
+
+1. Sprawdź dostępne Git, PowerShell, JDK, Gradle i Android SDK. Repozytorium można pobrać przez Git lub dostępny konektor GitHub. Nie zakładaj istnienia ścieżek z poprzedniego komputera.
+2. Sprawdzony zestaw: JDK 21, Gradle 8.13, Android SDK platform 36, AGP 8.13.2, Kotlin Android 2.2.20. minSdk 28, targetSdk 35, ABI arm64-v8a. Wersje zależności sprawdzaj w plikach Gradle. ADB jest opcjonalny do diagnostyki USB, nie jest potrzebny do aktualizacji Wi-Fi. Node jest potrzebny do testów JS.
+3. Przed pobieraniem lub instalacją brakujących komponentów uzyskaj zgodę użytkownika. Nie instaluj niczego globalnie bez potrzeby. Ustaw JAVA_HOME, ANDROID_HOME lub lokalny `android/local.properties` z sdk.dir. Nie commituj lokalnych ścieżek.
+4. Ustaw GRADLE_USER_HOME na lokalny cache, np. `EMOAITAB/android/.gradle-home`. Pierwszy build na nowym komputerze potrzebuje dostępu do Google Maven, Maven Central i Gradle Plugin Portal. `--offline` stosuj dopiero po zapełnieniu cache.
+5. Modele nie są w Git. Po zgodzie na pobranie uruchom `EMOAITAB/android/fetch-models.ps1`: polski Vosk oraz YuNet/SFace, z weryfikacją SHA-256. Pliki trafiają do `android/models` i są pakowane jako assets. Sam build bez modeli nie dowodzi gotowości rozpoznawania mowy i twarzy.
+6. Zachowaj zgodny podpis. Obecny debug APK używa magazynu opisanego w instrukcji Wi-Fi. Uzyskaj od właściciela jego bezpieczną kopię poza repozytorium. Domyślny nowy debug.keystore na nowym komputerze NIE jest zgodnym kluczem. Nie obchodź odrzucenia podpisu przez odinstalowanie aplikacji, bo utracisz dane. Docelowy podpis release wymaga osobnego planu migracji.
+7. Z katalogu głównego repozytorium: `gradle -p EMOAITAB/android :app:assembleDebug --console=plain`. Sprawdź kod wyjścia i `:app:signingReport`. Wynik: `EMOAITAB/android/app/build/outputs/apk/debug/app-debug.apk`. Zwiększ versionCode dla kolejnego wydania. Nie commituj APK, cache, modeli ani magazynu podpisu.
+
+## Wysyłanie i sprawdzanie aktualizacji
+
+Stosuj instrukcję Wi-Fi. Nie potrzebujesz osobnego serwera ani programu Windows: stronę odbioru udostępnia tablet po otwarciu ukrytego menu. Poproś użytkownika o aktualny adres i kod sesji; nie używaj adresu/portu/kodu z dawnych testów. W przeglądarce wybierz APK i kod. Przy automatyzacji HTTP endpoint to `POST /upload`, body to surowe bajty APK, nagłówki `Origin` równe adresowi sesji oraz `X-Iskra-Code`. Nie używaj multipart. Ograniczenia: 250 MiB, 150 s transferu, 10 minut sesji. APK jest publicznym artefaktem kodu; klucza OpenAI nie wysyła się tym endpointem.
+
+Tablet sprawdza pakiet `pl.emoaitab.app`, identyczny certyfikat i nie starszy versionCode. Potem instalację potwierdza się na tablecie; nie jest to cicha zdalna instalacja. Zgoda Androida na instalowanie z tego źródła została udzielona na dotychczasowym tablecie. Na nowym urządzeniu uzyskaj wyraźną zgodę przed jej zmianą. Zwykła aktualizacja zachowuje dane; nie czyść danych i nie odinstalowuj aplikacji.
+
+Po instalacji sprawdź start oczu, menu, nasłuch ISKRA, odpowiedź, kamerę i ustawienia bez ujawniania klucza. Bez ADB poproś o potwierdzenie na tablecie; nie twierdź, że samo HTTP 200 oznacza instalację. Serwer kończy działanie po transferze lub opuszczeniu ekranu. Nie wystawiaj portu w Internecie.
+
+## Obowiązujące decyzje produktu
+
+- Samodzielny APK na A9, bez stale działającego komputera czy serwera. Lokalne zasoby WebView renderują twarz; aplikacja nie jest otwierana jako strona w przeglądarce.
+- Start: wyłącznie oczy. Ustawienia po przytrzymaniu około 1,5 s; konfiguracja API tylko z menu. Nie przywracaj panelu klucza na start ani przycisku rozmowy.
+- Słowo wybudzające ISKRA, lokalny Vosk. Zwykłe rozmowy domowników nie mają uruchamiać odpowiedzi.
+- Przednia kamera: widzenie i obserwacja drzwi. Tylna: tylko wzorcowe zdjęcia domowników.
+- Powitanie konkretnej osoby przy wejściu, bez powtórek podczas ruchu w domu. Kolejne dopiero po wyjściu i ponownym wejściu. Cisza: powitania wyłącznie mimiką.
+- OpenAI odpowiada bezpośrednio z tabletu. Klucz w AES-GCM/Keystore. Nie loguj klucza, nie kopiuj go do repo ani na nowy komputer.
+- Pogoda domyślnie Warszawa, Polska, rzeczywiste dane Open-Meteo. Wiadomości z aktualnego RSS RMF24. Nie dopowiadaj treści artykułów na podstawie samych nagłówków.
+- Głos OpenAI marin / gpt-4o-mini-tts: figlarny, lekko kreskówkowy, wyraźny polski, tempo 1.12; poważne tematy spokojnie. PolishSpeechText rozwija jednostki, np. km/h → kilometrów na godzinę, °C → stopni Celsjusza. Nie obiecuj bezbłędnej wymowy każdej możliwej wypowiedzi.
+- Ikona pogody/wiadomości i mimika utrzymują się do końca faktycznego audio.
+- Okresowo porównuj oryginał PiotrM1974/EMOAI z ostatnim punktem w audycie. Przenoś tylko poprawki pasujące do tabletu, bez nadpisywania nowszych decyzji.
+
+## Walidacja i dalsze prace
+
+Uruchamiaj `node --test --test-reporter=dot EMOAITAB/tests/*.test.mjs`. Java testy EntryPolicyTest, DoorCrossingClassifierTest i PolishSpeechTextTest mają metodę main: kompiluj wraz z odpowiednią klasą źródłową do lokalnego katalogu testowego i uruchamiaj przez java. Sprawdź także build Android. Diagnostyka debug na tablecie może wykonywać płatne żądania OpenAI: nie uruchamiaj jej niepotrzebnie i nie wypisuj sekretów.
+
+Potwierdzono 35 testów JS, 16 przypadków normalizacji mowy, build offline i aktualizację Wi-Fi na fizycznym A9. Zainstalowany APK z 2026-12-05 miał SHA-256 `efa3f07cfe2d38365009ec646b79400418969a72c4919a9ae8656cb92722668d`, zgodny z przesłanym plikiem. Nie jest to dowód pełnej gotowości produktu. Nie wykonano kompletnej macierzy błędnych podpisów i awarii sieci.
+
+Priorytety z audytu: niezawodne wykrywanie wyjścia osoby odwróconej plecami; kalibracja drzwi i orientacja obrazu; trafność rozpoznawania i odrzucanie nieznajomych; próby kamery z przedmiotami; kontekst kolejnych tur rozmowy; brakujące narzędzia oryginału; testy długotrwałe i docelowe wydawanie. Natywna bramka ciszy co 500 ms jest już dodana, ale test fizyczny granicy ciszy pozostaje otwarty. Czytaj uzupełnienia audytu, nie tylko wcześniejszą listę braków.
+
+Przy synchronizacji zachowaj cudze niezapisane zmiany. Sprawdź różnice, nie wykonuj automatycznie git add wszystkiego. Jeśli używasz API GitHub, pobierz aktualny SHA i zapisuj pliki sekwencyjnie. Aktualizuj tę instrukcję przy istotnych zmianach środowiska lub protokołu.
