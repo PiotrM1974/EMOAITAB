@@ -24,16 +24,23 @@ import java.util.zip.ZipInputStream
 class IskraVoiceService : Service(), RecognitionListener {
     private val worker = Executors.newSingleThreadExecutor()
     private var model: Model? = null
+    private var speakerModel: org.vosk.SpeakerModel? = null
+    private var voiceEnrollmentId: String? = null
+    private val voiceSamples = mutableListOf<FloatArray>()
+    private var enrollmentListening = false
+    private var latestSpeaker: EntryPresenceStore.PersonProfile? = null
     private var recognizer: Recognizer? = null
     private var speech: SpeechService? = null
     private var wakeWindowUntil = 0L
     private var awaitingQuestion = false
     private var questionPending = false
+    private val followUp = FollowUpWindow()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
         startForegroundCompat()
-        val controlFilter = android.content.IntentFilter().apply { addAction(ACTION_RESUME); addAction(ACTION_PAUSE) }
+        val controlFilter = android.content.IntentFilter().apply { addAction(ACTION_RESUME); addAction(ACTION_PAUSE); addAction(ACTION_ENROLL_VOICE); addAction(ACTION_ENROLL_NEXT); addAction(ACTION_ENROLL_CANCEL) }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(resumeReceiver, controlFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -72,7 +79,11 @@ class IskraVoiceService : Service(), RecognitionListener {
             if (!marker.exists()) extractModel(directory)
             val loadedModel = Model(directory.absolutePath)
             model = loadedModel
-            val loadedRecognizer = Recognizer(loadedModel, SAMPLE_RATE)
+            val spk = runCatching { org.vosk.SpeakerModel(SpeakerModelFiles.prepare(this).absolutePath) }.getOrNull()
+            speakerModel = spk
+            speakerReady = spk != null
+            android.util.Log.i("IskraVoice", "Speaker model ready: ${spk != null}")
+            val loadedRecognizer = if (spk != null) Recognizer(loadedModel, SAMPLE_RATE, spk) else Recognizer(loadedModel, SAMPLE_RATE)
             recognizer = loadedRecognizer
             speech = SpeechService(loadedRecognizer, SAMPLE_RATE).also { it.startListening(this) }
             sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready"))
@@ -109,15 +120,62 @@ class IskraVoiceService : Service(), RecognitionListener {
 
     override fun onPartialResult(hypothesis: String?) {
         val phrase = text(hypothesis)
+        if (voiceEnrollmentId != null) return
+        if (questionPending) return
+        if (FollowUpWindow.isStop(phrase) && (awaitingQuestion || followUp.active(SystemClock.elapsedRealtime()))) { stopConversation(); return }
+        if (phrase.isNotBlank()) followUp.beginSpeech(SystemClock.elapsedRealtime())
         if (containsWake(phrase)) activateWake()
     }
 
-    override fun onResult(hypothesis: String?) = handleRecognized(text(hypothesis))
-    override fun onFinalResult(hypothesis: String?) = handleRecognized(text(hypothesis))
+    override fun onResult(hypothesis: String?) = handleResult(hypothesis)
+    override fun onFinalResult(hypothesis: String?) = handleResult(hypothesis)
     override fun onTimeout() = Unit
+
+    private fun handleResult(json: String?) {
+        val result = runCatching { JSONObject(json ?: "{}") }.getOrDefault(JSONObject())
+        val vector = result.optJSONArray("spk")?.let { values -> if(values.length() == 128) FloatArray(128) { values.optDouble(it).toFloat() } else null }
+        val frames = result.optInt("spk_frames", 0)
+        if (voiceEnrollmentId != null) {
+            if (FollowUpWindow.isStop(text(json))) { finishVoiceEnrollment("cancelled"); return }
+            if (!enrollmentListening) return
+            val words = text(json).split(' ').filter { it.isNotBlank() }.toSet()
+            val expected = VoiceEnrollmentActivity.SENTENCES[voiceSamples.size.coerceAtMost(4)].lowercase(java.util.Locale.forLanguageTag("pl-PL")).replace(Regex("[^\\p{L} ]"), "").split(' ').toSet()
+            val clear = vector != null && frames >= 200 && words.intersect(expected).size >= maxOf(5, expected.size / 2) && vector.all { it.isFinite() }
+            if (!clear || (voiceSamples.isNotEmpty() && VoiceMatchPolicy.cosine(voiceSamples[0], vector!!) < 0.60)) {
+                if (words.isNotEmpty()) voiceProgress("retry")
+                return
+            }
+            voiceSamples.add(vector!!)
+            if (voiceSamples.size == 5) {
+                val id = voiceEnrollmentId!!
+                val average = FloatArray(128) { i -> voiceSamples.sumOf { it[i].toDouble() }.div(5).toFloat() }
+                val saved = runCatching { EntryPresenceStore(this).use { it.saveVoice(id, average) } }.isSuccess
+                finishVoiceEnrollment(if(saved) "done" else "error")
+            } else voiceProgress("sample_saved") // Keep recording through all five sentences.
+            return
+        }
+        latestSpeaker = null
+        if (vector != null && frames >= 150) runCatching {
+            EntryPresenceStore(this).use { store ->
+                val ranked = store.voiceProfiles.map { it to VoiceMatchPolicy.cosine(vector, it.embedding) }.sortedByDescending { it.second }
+                if (ranked.isNotEmpty() && VoiceMatchPolicy.confident(ranked[0].second, ranked.getOrNull(1)?.second ?: -1.0)) latestSpeaker = ranked[0].first
+            }
+        }
+        handleRecognized(text(json))
+    }
+
+    private fun voiceProgress(status: String) {
+        sendBroadcast(Intent(ACTION_ENROLL_PROGRESS).setPackage(packageName).putExtra("status", status).putExtra("count", voiceSamples.size))
+    }
+    private fun finishVoiceEnrollment(status: String) {
+        voiceProgress(status)
+        voiceEnrollmentId = null; voiceSamples.clear(); enrollmentListening = false; questionPending = false; stopConversation()
+        speech?.reset(); speech?.setPause(false)
+    }
 
     private fun handleRecognized(phrase: String) {
         if (phrase.isBlank() || questionPending) return
+        if (FollowUpWindow.isStop(phrase) && (awaitingQuestion || followUp.active(SystemClock.elapsedRealtime()) || containsWake(phrase))) { stopConversation(); return }
         val wakeAt = phrase.indexOfWake()
         if (wakeAt >= 0) {
             activateWake()
@@ -127,6 +185,12 @@ class IskraVoiceService : Service(), RecognitionListener {
             return
         }
         if (awaitingQuestion && SystemClock.elapsedRealtime() <= wakeWindowUntil) deliverQuestion(phrase)
+        else if (followUp.accept(phrase, SystemClock.elapsedRealtime()) == 1) deliverQuestion(phrase)
+    }
+
+    private fun stopConversation() {
+        followUp.close(); awaitingQuestion = false; wakeWindowUntil = 0L
+        sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready"))
     }
 
     private fun activateWake() {
@@ -136,6 +200,8 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     private fun deliverQuestion(question: String) {
+        VoiceIdentity.set(latestSpeaker?.personId, latestSpeaker?.displayName)
+        followUp.close()
         awaitingQuestion = false
         questionPending = true
         speech?.setPause(true)
@@ -152,13 +218,36 @@ class IskraVoiceService : Service(), RecognitionListener {
 
     private val resumeReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION_PAUSE) speech?.setPause(true)
+            if (intent?.action == ACTION_ENROLL_VOICE) {
+                val id = intent.getStringExtra("personId") ?: return
+                if (speakerModel == null || recognizer == null || EntryPresenceStore(this@IskraVoiceService).use { store -> store.people.none { it.personId == id } }) { voiceProgress("error"); return }
+                voiceEnrollmentId = id; voiceSamples.clear()
+                enrollmentListening = true
+                followUp.close(); awaitingQuestion = false; questionPending = false
+                speech?.reset(); speech?.setPause(false)
+            } else if (intent?.action == ACTION_ENROLL_NEXT) {
+                if (voiceEnrollmentId != null) { enrollmentListening = true; speech?.reset(); speech?.setPause(false) }
+            } else if (intent?.action == ACTION_ENROLL_CANCEL) {
+                if (voiceEnrollmentId != null) finishVoiceEnrollment("cancelled")
+            } else if (intent?.action == ACTION_PAUSE) { followUp.close(); speech?.setPause(true) }
             else {
+                if (voiceEnrollmentId != null) return
                 questionPending = false
                 wakeWindowUntil = 0L
                 awaitingQuestion = false
                 speech?.setPause(false)
                 speech?.reset()
+                if (intent?.getBooleanExtra("followup", false) == true) {
+                    followUp.open(SystemClock.elapsedRealtime())
+                    sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "followup"))
+                    main.postDelayed(object : Runnable {
+                        override fun run() {
+                            if (questionPending || awaitingQuestion) return
+                            if (followUp.active(SystemClock.elapsedRealtime())) main.postDelayed(this, 250)
+                            else sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready"))
+                        }
+                    }, 10000)
+                } else { followUp.close(); sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).putExtra("state", "ready")) }
             }
         }
     }
@@ -168,21 +257,29 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
+        speakerReady = false
+        main.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(resumeReceiver) }
         speech?.stop()
         speech?.shutdown()
         recognizer?.close()
+        speakerModel?.close()
         model?.close()
         worker.shutdownNow()
         super.onDestroy()
     }
 
     companion object {
+        @Volatile var speakerReady = false
         const val ACTION_START = "pl.emoaitab.app.voice.START"
         const val ACTION_STATE = "pl.emoaitab.app.voice.STATE"
         const val ACTION_QUESTION = "pl.emoaitab.app.voice.QUESTION"
         const val ACTION_RESUME = "pl.emoaitab.app.voice.RESUME"
         const val ACTION_PAUSE = "pl.emoaitab.app.voice.PAUSE"
+        const val ACTION_ENROLL_VOICE = "pl.emoaitab.app.voice.ENROLL"
+        const val ACTION_ENROLL_NEXT = "pl.emoaitab.app.voice.ENROLL_NEXT"
+        const val ACTION_ENROLL_CANCEL = "pl.emoaitab.app.voice.ENROLL_CANCEL"
+        const val ACTION_ENROLL_PROGRESS = "pl.emoaitab.app.voice.ENROLL_PROGRESS"
         private const val CHANNEL_ID = "emoaitab-wakeword"
         private const val NOTIFICATION_ID = 4211
         private const val MODEL_ASSET = "vosk-model-small-pl-0.22.zip"
