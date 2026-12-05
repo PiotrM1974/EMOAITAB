@@ -5,6 +5,13 @@ object LocalCommands {
     fun execute(text: String, tools: TabletTools): JSONObject? {
         val action = LocalCommandPolicy.action(text) ?: return null
         val answer = when (action) {
+            "introduce" -> LocalCommandPolicy.introduction(VoiceIdentity.current() != null)
+            "youtube_close", "youtube_pause", "youtube_resume" -> {
+                val actionName = action.removePrefix("youtube_")
+                val result = tools.execute("control_youtube", JSONObject().put("action", actionName))
+                if (!result.optBoolean("ok")) "Nie mam teraz filmu YouTube do sterowania."
+                else when(actionName) { "close" -> "Wracam do swojego ekranu."; "pause" -> "Film wstrzymany."; else -> "Wznawiam film." }
+            }
             "face" -> { tools.execute("return_to_face", JSONObject()); "Już jestem." }
             "battery" -> "Poziom baterii: ${tools.status().getInt("battery_percent")} procent."
             else -> {
@@ -22,4 +29,6 @@ object LocalCommands {
         }
         return JSONObject().put("text", answer).put("expression", "neutral").put("visualEffect", "none").put("offerMessages", false).put("handled_locally", true)
     }
+    fun introduction(): JSONObject = JSONObject().put("text", LocalCommandPolicy.introduction(VoiceIdentity.current() != null))
+        .put("expression", "neutral").put("visualEffect", "none").put("offerMessages", false).put("handled_locally", true)
 }
