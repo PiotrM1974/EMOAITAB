@@ -18,6 +18,8 @@ import kotlin.math.roundToInt
 class TabletTools(private val activity: Activity, private val capture: () -> String, private val agendaFactory: () -> LocalAgenda) {
     constructor(activity: Activity, capture: () -> String) : this(activity, capture, { LocalAgenda(activity) })
     private val observedItems = mutableMapOf<String, String>()
+    private val maps by lazy { MapsNavigator(activity, speakerAtRequest) }
+    private val speakerAtRequest = VoiceIdentity.current()?.id
     private fun observed(items: JSONArray): JSONArray = items.also { for (i in 0 until it.length()) { val item = it.getJSONObject(i); observedItems[item.getString("id")] = item.getString("kind") } }
     private val audio = activity.getSystemService(AudioManager::class.java)
     private val prefs = activity.getSharedPreferences("iskra-tablet", Context.MODE_PRIVATE)
@@ -30,6 +32,11 @@ class TabletTools(private val activity: Activity, private val capture: () -> Str
     }
 
     fun execute(name: String, args: JSONObject, requestId: String = java.util.UUID.randomUUID().toString()): JSONObject = when (name) {
+        "get_commute_settings" -> maps.settings()
+        "get_directions" -> maps.directions(args.getString("origin"), args.getString("destination"), args.getString("mode"))
+        "find_map_place" -> maps.search(args.getString("query"))
+        "show_map_photo" -> maps.search(args.getString("query"), photo = true)
+        "get_place_hours" -> maps.search(args.getString("query"), hours = true)
         "start_voice_enrollment" -> {
             check(IskraVoiceService.speakerReady) { "speaker_model_not_ready" }
             val name = args.getString("person_name").trim()
@@ -83,7 +90,7 @@ class TabletTools(private val activity: Activity, private val capture: () -> Str
             agendaFactory().use { JSONObject().put("ok", true).put("id", it.add("message", args.getString("text"), requestId, personId = id)) }
         }
         "get_my_messages" -> {
-            val person = ConversationFace.current()
+            val person = VoiceIdentity.current()?.takeIf { ConversationFace.current()?.id == it.id }
             if (person == null) JSONObject().put("recognized", false).put("pending_count", JSONObject.NULL)
             else agendaFactory().use { store -> JSONObject().put("recognized", true).put("person_id", person.id).put("name", person.name).put("pending_count", store.messages(person.id).length()) }
         }
@@ -169,7 +176,7 @@ class TabletTools(private val activity: Activity, private val capture: () -> Str
         val cameraGranted = activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         return JSONObject().put("device", "Android tablet running ISKRA")
             .put("battery_percent", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
-            .put("charging", battery.isCharging)
+            .put("charging", battery.isCharging).put("api_usage", ApiUsage.summary(activity))
             .put("wifi", net?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
             .put("internet_validated", net?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
             .put("camera_permission", cameraGranted).put("microphone_permission", activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -201,6 +208,11 @@ class TabletTools(private val activity: Activity, private val capture: () -> Str
                 tools.put(JSONObject().put("type", "function").put("name", name).put("description", description).put("strict", true)
                     .put("parameters", JSONObject().put("type", "object").put("properties", properties).put("required", JSONArray(fields.map { it.first })).put("additionalProperties", false)))
             }
+            extra("get_commute_settings", "Odczytaj adres domu i pracy aktualnie rozpoznanego domownika; brak pracy wymaga pytania o adres.")
+            extra("get_directions", "Otwórz trasę w zainstalowanych Mapach Google i odczytaj wynik. origin i destination: home (dom), work (praca aktualnego rozmówcy) lub pełny adres/miejsce. Obsługuj oba kierunki: do pracy i do domu. Podstaw home jako start tylko jeśli użytkownik nie podał początku. mode: driving lub transit. Autobus, tramwaj, metro i kolej oznaczają transit bez ograniczeń kategorii. Domyślnie driving dla pytania ile pojadę do pracy. Ekran pozostaje widoczny podczas odpowiedzi i 10 sekund po niej. Brak wyniku to błąd, nigdy nie zgaduj trasy.", "origin" to "string", "destination" to "string", "mode" to "string")
+            extra("show_map_photo", "Pokaż zdjęcie wskazanego miejsca w Mapach Google. query: jednoznaczna nazwa z lokalizacją. Nie wybiera przy wielu wynikach. Potwierdź wyłącznie photo_opened=true.", "query" to "string")
+            extra("get_place_hours", "Odczytaj godziny otwarcia firmy w Mapach Google. query musi identyfikować nazwę i lokalizację/oddział. Przy wielu wynikach dopytaj. Brak danych nie oznacza zamknięte. Nie zgaduj godzin.", "query" to "string")
+            extra("find_map_place", "Wyszukaj i pokaż w Mapach punkt, ulicę, firmę lub miejsce, domyślnie dodaj Warszawa. Odczytaj nazwy i adresy; przy kilku pasujących placówkach zapytaj użytkownika. Następnie użyj wybranego pełnego adresu w get_directions.", "query" to "string")
             extra("add_note", "Zapisz trwale lokalną notatkę na polecenie użytkownika.", "text" to "string")
             extra("list_notes", "Znajdź aktywne lokalne notatki, najnowsze najpierw, do 30. query: fragment treści; puste oznacza listę. Użyj także przed usunięciem, aby ustalić id. Jeśli limit jest osiągnięty, zawęź query.", "query" to "string")
             extra("add_event", "Dodaj lokalne wydarzenie lub zadanie z przypomnieniem. starts_at: ISO 8601 z przesunięciem strefy Warszawy, np. 2026-12-10T14:00:00+01:00. remind_minutes: ile minut wcześniej, 0 w terminie. Nie zgaduj niepodanej godziny; zapytaj. Gdy brak wyprzedzenia ustaw 0 i powiedz to użytkownikowi.", "text" to "string", "starts_at" to "string", "remind_minutes" to "integer")
