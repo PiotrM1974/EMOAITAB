@@ -17,6 +17,7 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
     private var generation = 0
     private var player: MediaPlayer? = null
     private var source: MediaDataSource? = null
+    private val localSpeechCache = linkedMapOf<String, ByteArray>()
     var isBusy = false
         private set
 
@@ -74,6 +75,9 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
             "Temat jest poważny: mów spokojnie, ciepło i z empatią, bez żartobliwości ani przesady." else
             "Jesteś ISKRĄ: figlarną, sympatyczną domową towarzyszką. Głos lekko kreskówkowy, żywy, z uśmiechem, zabawną intonacją i odrobiną teatralności. Bez piskliwości, krzyku i przesadnego tempa."
         val spoken = PolishSpeechText.normalize(text)
+        // Only fixed device acknowledgements, never names, notes or private messages.
+        val cacheable = expression == "neutral" && (spoken == "Już jestem." || Regex("^(Głośność|Jasność|Poziom baterii): [0-9]{1,3} procent\\.$").matches(spoken))
+        if (cacheable) synchronized(localSpeechCache) { localSpeechCache[spoken]?.let { return it.copyOf() } }
         val body = JSONObject().put("model", "gpt-4o-mini-tts").put("voice", "marin").put("speed", 1.12)
             .put("input", spoken).put("response_format", "mp3")
             .put("instructions", "Mów po polsku, z naturalnym polskim akcentem i wyraźną wymową, żwawo bez długich pauz. Temperatury czytaj z poprawną odmianą i słowem Celsjusza. Prędkości czytaj dokładnie jako kilometry na godzinę lub metry na sekundę; nigdy nie zamieniaj na na do. Zachowuj polską odmianę liczb, jednostek i nazw. Nie używaj angielskiej wymowy skrótów. Czytaj dokładnie podany tekst, nic nie dodawaj. $tone")
@@ -97,7 +101,13 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
                     check(output.size() + count <= 8 * 1024 * 1024)
                     output.write(buffer, 0, count)
                 }
-                output.toByteArray().also { check(it.isNotEmpty()) }
+                output.toByteArray().also { bytes ->
+                    check(bytes.isNotEmpty())
+                    if (cacheable && bytes.size <= 100000) synchronized(localSpeechCache) {
+                        localSpeechCache.put(spoken, bytes.copyOf())?.fill(0)
+                        while (localSpeechCache.size > 6) localSpeechCache.remove(localSpeechCache.keys.first())?.fill(0)
+                    }
+                }
             }
         } finally { connection.disconnect() }
     }
@@ -107,5 +117,5 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
         runCatching { player?.release() }; player = null
         runCatching { source?.close() }; source = null
     }
-    override fun close() { stop(); worker.shutdownNow() }
+    override fun close() { stop(); worker.shutdownNow(); synchronized(localSpeechCache) { localSpeechCache.values.forEach { it.fill(0) }; localSpeechCache.clear() } }
 }
