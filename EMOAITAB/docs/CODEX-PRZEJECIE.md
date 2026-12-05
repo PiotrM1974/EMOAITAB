@@ -1,6 +1,8 @@
 # Przejęcie EMOAITAB przez Codex
 
-Najnowsza wersja **0.6.0 (8)**: [Mapy, rozmówca i koszty, status testów oraz otwarte problemy](MAPY-I-KOSZTY-0.6.0.md). Głos ma pierwszeństwo przed twarzą w ustalaniu rozmówcy; stare wymaganie personalizacji wyłącznie z twarzy nie obowiązuje. Nie uznawać numerów linii ani pełnej tabeli godzin za zweryfikowane bez nowych testów.
+Najnowsza wersja robocza **0.7.0 (9)**. Czytaj najpierw [YouTube i muzyka](YOUTUBE-POPRAWKI-2026-12-05.md), [autostart](AUTOSTART.md) i [rozpoznawanie](ROZPOZNAWANIE-DIAGNOSTYKA.md). Próg głosu **0,70** ustawiono na wyraźne polecenie użytkownika; minimum 150 klatek i przewaga 0,12 pozostają. Nie przedstawiać tego jako gwarancji braku pomyłek. Wzorce są wyłącznie na tablecie. HOME uruchamia ISKRĘ po odblokowaniu po restarcie; nie obchodzimy blokady Androida. Wi-Fi aktualizacje zachowują dotychczasowe zasady podpisu i potwierdzania instalacji.
+
+Poprzednia wersja **0.6.0 (8)**: [Mapy, rozmówca i koszty, status testów oraz otwarte problemy](MAPY-I-KOSZTY-0.6.0.md). Głos ma pierwszeństwo przed twarzą w ustalaniu rozmówcy; stare wymaganie personalizacji wyłącznie z twarzy nie obowiązuje. Nie uznawać numerów linii ani pełnej tabeli godzin za zweryfikowane bez nowych testów.
 
 Poprzednia wersja **0.5.0 (7)**: [odsłuch OpenAI i usuwanie wpisów](ODSLUCH-I-USUWANIE-0.5.0.md). Użytkownik zatwierdził płatną transkrypcję dźwięku aktywnych poleceń, po ISKRA i w oknie kontynuacji. Nie wysyłać czuwania ani nauki głosu. Jeden AudioRecord, NS/AEC, bufor w RAM z granicą wywołania, gpt-4o-transcribe/pl. Test prawdziwej wypowiedzi użytkownik potwierdził. Usuwanie notatek/wydarzeń zweryfikowane rzeczywistym AI na osobnej bazie, wraz z wyłączeniem przypomnień.
 
