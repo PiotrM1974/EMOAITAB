@@ -17,16 +17,19 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
     private var generation = 0
     private var player: MediaPlayer? = null
     private var source: MediaDataSource? = null
+    var isBusy = false
+        private set
 
-    fun speak(text: String, expression: String = "neutral", onStart: () -> Unit = {}, canPlay: () -> Boolean = { true }, done: () -> Unit) {
+    fun speak(text: String, expression: String = "neutral", onStart: () -> Unit = {}, canPlay: () -> Boolean = { true }, onComplete: () -> Unit = {}, done: () -> Unit) {
         stop()
+        isBusy = true
         val request = generation
         worker.execute {
             val result = runCatching { synthesize(text, expression) }
             main.post {
                 if (request != generation) { result.getOrNull()?.fill(0); return@post }
                 val audio = result.getOrNull()
-                if (audio == null) { done(); return@post }
+                if (audio == null) { isBusy = false; done(); return@post }
                 val data = object : MediaDataSource() {
                     override fun getSize() = audio.size.toLong()
                     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
@@ -55,7 +58,7 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
                                 main.postDelayed(guard, 500)
                             }
                         }
-                        setOnCompletionListener { stop(); done() }
+                        setOnCompletionListener { stop(); onComplete(); done() }
                         setOnErrorListener { _, _, _ -> stop(); done(); true }
                         prepareAsync()
                     }
@@ -99,6 +102,7 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
         } finally { connection.disconnect() }
     }
     fun stop() {
+        isBusy = false
         generation++
         runCatching { player?.release() }; player = null
         runCatching { source?.close() }; source = null
