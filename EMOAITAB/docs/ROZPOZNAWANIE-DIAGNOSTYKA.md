@@ -11,3 +11,9 @@ DoorPresenceService.dump pokazuje aktualny rozpoznany profil twarzy. AI otrzymuj
 Weryfikacja: kompilacja APK i 35 testów Node przeszły. Praktyczne potwierdzenie poprawionej odpowiedzi oraz rozpoznawanie głosu po ewentualnej ponownej nauce wymagają udziału użytkownika.
 
 Dodatkowy odczyt na tablecie potwierdził faceRecognized=true i zgodność widocznego profilu z oczekiwanym domownikiem. Nie publikujemy danych biometrycznych ani wyników podobieństwa konkretnych profili.
+
+## Pytanie o tożsamość i krótkie próbki
+
+Dodano lokalne rozróżnienie „kim jestem” (tożsamość rozmówcy) od „kim jesteś” (przedstawienie ISKRY). Odpowiedź korzysta z VoiceIdentity i oddzielnie z rozpoznania widocznej twarzy. Przy zbyt krótkiej próbce prosi o dłuższe zdanie, bez sugerowania utraty wzorca ani przedstawiania ISKRY. Nie zachowuje tożsamości poprzedniego mówcy jako zamiennika brakującego rozpoznania.
+
+Diagnostyka mierzy podobieństwo także krótkich próbek, ale nie obniża dotychczasowego progu długości ani podobieństwa. W dwóch kolejnych dłuższych próbach głos został dopasowany; użytkownik potwierdził poprawną odpowiedź w obu przypadkach. LocalCommandPolicyTest i 35 testów Node przeszły. Test instrumentation local_commands nie zakończył się w bieżącym trybie HOME i został przerwany; nie przedstawiać go jako udanej weryfikacji urządzenia. Po przerwaniu przywrócono aplikację i przeprowadzono powyższe rzeczywiste rozmowy.
