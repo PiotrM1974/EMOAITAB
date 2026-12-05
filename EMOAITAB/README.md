@@ -13,4 +13,4 @@ Samodzielna wersja ISKRY przygotowywana do instalacji na Samsung Galaxy Tab A9.
 
 ## Stan
 
-Plan i wymagania: [PLAN.md](PLAN.md) oraz [PLAN-WDROZENIA.md](PLAN-WDROZENIA.md). Bieżące wyniki i ograniczenia: [docs/POSTEP.md](docs/POSTEP.md). APK nie jest jeszcze gotowy.
+Plan i wymagania: [PLAN.md](PLAN.md) oraz [PLAN-WDROZENIA.md](PLAN-WDROZENIA.md). Bieżące wyniki i ograniczenia: [docs/POSTEP.md](docs/POSTEP.md). Istnieje kompilacja debug APK; sprawdzenie na fizycznym A9 i podpisany wariant instalacyjny pozostają do wykonania.
