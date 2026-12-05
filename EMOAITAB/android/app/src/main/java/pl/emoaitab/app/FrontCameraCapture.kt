@@ -76,7 +76,7 @@ object FrontCameraCapture {
                                     try {
                                         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                                             addTarget(imageReader.surface)
-                                            set(CaptureRequest.JPEG_ORIENTATION, if (facing == CameraCharacteristics.LENS_FACING_BACK) 0 else ((info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) + rotationDegrees) % 360)
+                                            set(CaptureRequest.JPEG_ORIENTATION, 0)
                                             set(CaptureRequest.JPEG_QUALITY, 65.toByte())
                                         }.build()
                                         configured.capture(request, object : CameraCaptureSession.CaptureCallback() {
@@ -97,15 +97,14 @@ object FrontCameraCapture {
         try {
             if (!done.await(12, TimeUnit.SECONDS)) throw IOException("camera_timeout")
             val bytes = jpeg ?: throw IOException(failure)
-            if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+            run {
                 val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IOException("bad_jpeg")
-                val degrees = ((info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) - rotationDegrees + 360) % 360
+                val degrees = ((info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) + (if (facing == CameraCharacteristics.LENS_FACING_FRONT) rotationDegrees else -rotationDegrees) + 360) % 360
                 val rotated = android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }, true)
                 val output = java.io.ByteArrayOutputStream(); rotated.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, output)
                 if (rotated !== bitmap) rotated.recycle(); bitmap.recycle()
                 return "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
             }
-            return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
         } finally {
             handler.post { finish("camera_cancelled") }
         }
