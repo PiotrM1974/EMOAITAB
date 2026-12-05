@@ -45,6 +45,26 @@ class DiagnosticsInstrumentation : Instrumentation() {
             }
             finish(Activity.RESULT_OK, results); return
         }
+        if (mode == "youtube_ai") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            check("youtube_ai") {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 45000
+                while (TabletAccessibilityService.current == null && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250)
+                val service = TabletAccessibilityService.current ?: error("accessibility_not_bound")
+                val tools = TabletTools(activity, { error("No camera in media test") })
+                val answer = DirectOpenAiClient(targetContext, tools).ask("Puść muzykę relaksującą", null, "typed_question", false)
+                results.putString("youtube_ai_answer", answer.toString())
+                require(answer.optBoolean("resume_youtube_after_speech")) { "music_not_started" }
+                require(service.youtubeState().optBoolean("fullscreen")) { "music_not_fullscreen" }
+                runOnMainSync { YouTubePlayback.resume(activity) }
+                Thread.sleep(3000)
+                require(!YouTubePlayback.paused) { "music_not_playing" }
+                runOnMainSync { YouTubePlayback.close(activity) }
+                Thread.sleep(2200)
+                "OK music_played_fullscreen"
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
         if (mode == "youtube") {
             val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             check("youtube") {
