@@ -6,6 +6,11 @@ public final class YouTubePolicy {
         String s = label.toLowerCase(Locale.ROOT);
         return s.contains(" – ") && (s.endsWith("odtwórz film") || s.endsWith("play video")) && !s.contains("sponsor") && !s.contains("reklama") && !s.startsWith("ad ");
     }
+    public static String resultKey(String label) {
+        if (!videoResult(label)) return "";
+        String[] parts = label.replace(' ', ' ').split(" – ", 3);
+        return parts.length >= 2 ? parts[0].trim() + " – " + parts[1].trim() : "";
+    }
     public static boolean musicRequest(String text) {
         String s = text.toLowerCase(Locale.forLanguageTag("pl")).trim().replaceFirst("^proszę[, ]+", "");
         return s.matches("^(puść|pusc|włącz|wlacz|odtwórz|odtworz) +.*") && s.contains("muzyk");
