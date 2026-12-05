@@ -51,10 +51,118 @@ class TabletAccessibilityService : AccessibilityService() {
     }
 
     /** Narrow, read-only Maps controls authorized by a spoken route request. No generic click bypass. */
+    private fun transitCards(): List<Pair<AccessibilityNodeInfo, JSONObject>> {
+        val root = rootInActiveWindow ?: return emptyList()
+        if (root.packageName.toString() != MapsNavigator.MAPS) return emptyList()
+        val all = nodes(root).filter { it.isVisibleToUser && !it.isEditable && !it.isPassword }
+        return all.filter { it.contentDescription?.toString()?.startsWith("Czas podróży:") == true }.mapNotNull { duration ->
+            var card: AccessibilityNodeInfo? = duration
+            repeat(5) { if (card?.isClickable != true) card = card?.parent }
+            val target = card?.takeIf { it.isClickable } ?: return@mapNotNull null
+            val labels = nodes(target).filter { it.isVisibleToUser && !it.isEditable && !it.isPassword }
+                .flatMap { listOf(it.text?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }
+                .filter { it.isNotBlank() }.distinct()
+            val legs = labels.firstOrNull { it.contains("potem") } ?: labels.filter { it.contains("Autobus,") || it.contains("Tramwaj,") || it.contains("Metro,") }.joinToString("; ")
+            val times = labels.firstOrNull { it.matches(Regex(".*[0-9]{1,2}:[0-9]{2}.*[–—-].*[0-9]{1,2}:[0-9]{2}.*")) }.orEmpty()
+            val key = duration.contentDescription.toString() + "|" + times + "|" + legs
+            target to JSONObject().put("key", key).put("duration", duration.contentDescription.toString()).put("times", times).put("legs", legs).put("summary", labels.joinToString("\n").take(1600))
+        }.distinctBy { it.second.getString("key") }
+    }
+    fun transitOptions(): JSONArray = JSONArray().also { out -> transitCards().forEach { out.put(it.second) } }
+    fun selectTransitOption(key: String): Boolean = transitCards().singleOrNull { it.second.getString("key") == key }?.first?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+
+    private fun youtubeNodes(): List<AccessibilityNodeInfo> {
+        val root = rootInActiveWindow ?: return emptyList()
+        if (root.packageName.toString() != YouTubeNavigator.PACKAGE) return emptyList()
+        return nodes(root).filter { it.isVisibleToUser && !it.isEditable && !it.isPassword }
+    }
+    fun youtubeSearchReady(query: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName.toString() != YouTubeNavigator.PACKAGE) return false
+        return nodes(root).any { it.isVisibleToUser && it.viewIdResourceName == "com.google.android.youtube:id/search_query" && it.text?.toString()?.trim()?.equals(query.trim(), ignoreCase = true) == true }
+    }
+    fun youtubeResults(): List<String> = youtubeNodes().filter { it.isClickable && YouTubePolicy.videoResult(it.contentDescription?.toString().orEmpty()) }.map { it.contentDescription.toString() }.distinct()
+    fun youtubeSelect(label: String): Boolean {
+        if (!YouTubePolicy.videoResult(label)) return false
+        return youtubeNodes().singleOrNull { it.isClickable && it.contentDescription?.toString() == label }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+    fun youtubeState(): JSONObject {
+        val all = youtubeNodes()
+        val player = all.firstOrNull { it.contentDescription?.toString() in listOf("Odtwarzacz", "Player", "Video player") }
+        val bounds = android.graphics.Rect(); player?.getBoundsInScreen(bounds)
+        val rootBounds = android.graphics.Rect(); rootInActiveWindow?.getBoundsInScreen(rootBounds)
+        val inside = all.filter { node -> val box = android.graphics.Rect(); node.getBoundsInScreen(box); bounds.contains(box.centerX(), box.centerY()) }
+        val labels = inside.flatMap { listOf(it.text?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }
+        val ad = labels.any { it.startsWith("Sponsorowane") || it.startsWith("Reklama") || it.contains("reklamodawcy") || it.startsWith("Ad ·") }
+        val seek = inside.firstOrNull { it.className.toString() == "android.widget.SeekBar" }
+        val progress = YouTubePolicy.progress(seek?.contentDescription?.toString().orEmpty())
+        val replay = all.any { it.contentDescription?.toString() in listOf("Odtwórz ponownie", "Obejrzyj ponownie", "Replay", "Play again") }
+        return JSONObject().put("visible", all.isNotEmpty()).put("player", player != null).put("ad", ad).put("replay", replay)
+            .put("position", seek?.rangeInfo?.current ?: progress[0]).put("maximum", seek?.rangeInfo?.max ?: progress[1])
+            .put("minimized", all.any { it.contentDescription?.toString() in listOf("Zminimalizowany odtwarzacz", "Miniplayer", "Mini player") })
+            .put("progress_label", seek?.contentDescription?.toString().orEmpty())
+            .put("fullscreen", player != null && bounds.width() >= rootBounds.width() * 0.95 && bounds.height() >= rootBounds.height() * 0.85)
+            .put("paused_button", all.any { it.contentDescription?.toString() in listOf("Odtwórz film", "Play video") })
+    }
+    fun youtubeControl(action: String): Boolean {
+        val all = youtubeNodes()
+        if (all.isEmpty()) return false
+        if (action == "diagnostic_seek_end" && BuildConfig.DEBUG) {
+            if (youtubeState().optBoolean("ad")) return false
+            val seek = all.firstOrNull { it.className.toString() == "android.widget.SeekBar" } ?: return false
+            val range = seek.rangeInfo
+            if (range == null) {
+                val box = android.graphics.Rect(); seek.getBoundsInScreen(box)
+                val path = android.graphics.Path().apply { moveTo(box.right - 2f, box.exactCenterY()) }
+                return dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 80)).build(), null, null)
+            }
+            return seek.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
+                putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, (range.max - (range.max-range.min) * 0.001f).coerceAtLeast(range.min))
+            })
+        }
+        if (action == "results_up" || action == "results_down") {
+            var container = all.firstOrNull { YouTubePolicy.videoResult(it.contentDescription?.toString().orEmpty()) }?.parent
+            repeat(15) { if (container?.isScrollable != true) container = container?.parent }
+            return container?.performAction(if (action == "results_up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+        }
+        val target = when (action) {
+            "close_miniplayer" -> all.firstOrNull { it.isClickable && it.contentDescription?.toString() in listOf("Zamknij zminimalizowany odtwarzacz", "Close miniplayer", "Close mini player") }
+            "fullscreen" -> all.firstOrNull { it.isClickable && it.contentDescription?.toString() in listOf("Otwórz pełny ekran", "Pełny ekran", "Enter full screen", "Full screen") }
+            "skip_ad" -> if (youtubeState().optBoolean("ad")) all.firstOrNull { YouTubePolicy.skipButton(it.contentDescription?.toString().orEmpty()) || YouTubePolicy.skipButton(it.text?.toString().orEmpty()) } else null
+            "autoplay_off" -> all.firstOrNull { it.isClickable && it.contentDescription?.toString()?.let { label -> label.startsWith("Autoodtwarzanie") && label.contains("włączone") && !label.contains("wyłączone") } == true }
+            "reveal_controls" -> all.firstOrNull { it.contentDescription?.toString() in listOf("Odtwarzacz", "Player", "Video player") }
+            else -> null
+        } ?: return false
+        if (action == "skip_ad") {
+            if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            val button = android.graphics.Rect(); target.getBoundsInScreen(button)
+            if (button.isEmpty) return false
+            val tap = android.graphics.Path().apply { moveTo(button.exactCenterX(), button.exactCenterY()) }
+            return dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(tap, 0, 60)).build(), null, null)
+        }
+        if (action != "reveal_controls") return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val box = android.graphics.Rect(); target.getBoundsInScreen(box)
+        val path = android.graphics.Path().apply { moveTo(box.left + box.width() * 0.25f, box.top + box.height() * 0.3f) }
+        return dispatchGesture(android.accessibilityservice.GestureDescription.Builder().addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null)
+    }
+
     fun mapsControl(action: String): Boolean {
         val root = rootInActiveWindow ?: return false
         if (root.packageName.toString() != "com.google.android.apps.maps") return false
         val all = nodes(root).filter { it.isVisibleToUser && !it.isEditable && !it.isPassword }
+        if (action in listOf("route_list_down", "route_list_up", "route_detail_down")) {
+            val marker = if (action == "route_detail_down") all.firstOrNull { it.text?.toString()?.startsWith("Pieszo ") == true }
+                else all.firstOrNull { it.contentDescription?.toString()?.startsWith("Czas podróży:") == true }
+            var container = marker?.parent
+            repeat(15) {
+                if (container?.isScrollable != true) container = container?.parent
+            }
+            // Only a container enclosing a verified itinerary/list label; never a swipe on the map.
+            val bounds = android.graphics.Rect(); container?.getBoundsInScreen(bounds)
+            val window = android.graphics.Rect(); root.getBoundsInScreen(window)
+            if (bounds.height() < 120 || (window.width() > window.height() && bounds.width() > window.width() * 0.8)) return false
+            return container?.takeIf { it.isScrollable }?.performAction(if (action == "route_list_up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+        }
         if (action == "scroll_down" || action == "scroll_up") {
             val candidates = all.filter { node ->
                 val bounds = android.graphics.Rect(); node.getBoundsInScreen(bounds)
