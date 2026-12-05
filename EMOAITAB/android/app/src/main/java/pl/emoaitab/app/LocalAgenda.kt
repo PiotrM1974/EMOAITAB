@@ -40,6 +40,10 @@ class LocalAgenda(context: Context) : SQLiteOpenHelper(context, "iskra-agenda.db
     }
     fun due(spoken: Boolean): JSONArray = items("kind='event' AND cancelled=0 AND ${if (spoken) "delivered" else "notified"}=0 AND remind_ms<=?", arrayOf(System.currentTimeMillis().toString()))
     fun messages(personId: String): JSONArray = items("kind='message' AND cancelled=0 AND delivered=0 AND person_id=?", arrayOf(personId))
+    fun transferRecipient(sourceId: String, targetId: String): Int {
+        require(sourceId != targetId && sourceId.isNotBlank() && targetId.isNotBlank())
+        return writableDatabase.update("items", ContentValues().apply { put("person_id", targetId) }, "person_id=?", arrayOf(sourceId))
+    }
     fun mark(id: String, column: String) {
         require(column in listOf("notified", "delivered", "cancelled"))
         writableDatabase.update("items", ContentValues().apply { put(column, 1) }, "id=?", arrayOf(id))
