@@ -22,12 +22,17 @@ class DiagnosticsInstrumentation : Instrumentation() {
                 val tools = TabletTools(activity, { error("No camera in local command test") })
                 val volume = tools.status().getInt("volume_percent")
                 try {
+                    VoiceIdentity.set(null, null)
+                    require(DirectOpenAiClient(targetContext, tools).ask("przedstaw się", null, "typed_question", false).getString("text") == LocalCommandPolicy.introduction(false))
+                    VoiceIdentity.set("diagnostic-known-speaker", "Diagnostic")
+                    require(DirectOpenAiClient(targetContext, tools).ask("kim jesteś", null, "typed_question", false).getString("text") == LocalCommandPolicy.introduction(true))
+                    VoiceIdentity.set(null, null)
                     for (text in listOf("ile masz baterii", "głośniej", "ciszej")) {
                         val answer = DirectOpenAiClient(targetContext, tools).ask(text, null, "typed_question", false)
                         require(answer.optBoolean("handled_locally") && answer.getString("text").isNotBlank())
                     }
                     "OK device commands handled locally without chat API; volume restored"
-                } finally { tools.execute("set_volume", org.json.JSONObject().put("percent", volume)) }
+                } finally { VoiceIdentity.set(null, null); tools.execute("set_volume", org.json.JSONObject().put("percent", volume)) }
             }
             finish(Activity.RESULT_OK, results); return
         }
@@ -37,6 +42,86 @@ class DiagnosticsInstrumentation : Instrumentation() {
                 require(!options.getString("home").isNullOrBlank() && !options.getString("work").isNullOrBlank())
                 require(targetContext.getSharedPreferences("iskra-places", 0).edit().putString("home", options.getString("home")).putString("work_${person.personId}", options.getString("work")).commit())
                 "OK home and personal work stored privately on tablet"
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "youtube") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            check("youtube") {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 45000
+                while (TabletAccessibilityService.current == null && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250)
+                val service = TabletAccessibilityService.current ?: error("accessibility_not_bound")
+                val navigator = YouTubeNavigator(activity)
+                val search = navigator.search(options.getString("query") ?: "film o Warszawie")
+                require(search.optBoolean("ok") && search.getJSONArray("results").length() > 0) { "no_search_results" }
+                val chosen = search.getJSONArray("results").getJSONObject(0)
+                results.putString("youtube_title", chosen.getString("description"))
+                if (options.getString("query") == null) require(chosen.getString("description").contains("Warszaw", ignoreCase = true)) { "stale_search_result" }
+                val result = navigator.play(chosen.getString("result_id"))
+                require(result.optBoolean("player_opened")) { "player_did_not_open" }
+                require(result.optBoolean("fullscreen")) { "player_not_fullscreen" }
+                runOnMainSync { YouTubePlayback.resume(activity) }
+                Thread.sleep(3000)
+                runOnMainSync { YouTubePlayback.onWake(activity) }
+                Thread.sleep(2000)
+                require(YouTubePlayback.paused && service.inspect().optString("package_name") == targetContext.packageName) { "wake_did_not_pause_and_return" }
+                navigator.control("resume")
+                Thread.sleep(1500)
+                results.putString("player_state", service.youtubeState().toString())
+                if (options.getString("end_test") == "true") {
+                    val adDeadline = android.os.SystemClock.elapsedRealtime()+90000
+                    while (service.youtubeState().optBoolean("ad") && android.os.SystemClock.elapsedRealtime() < adDeadline) Thread.sleep(1000)
+                    results.putString("youtube_ads", "skipped=${YouTubePlayback.skippedAds} state=${service.youtubeState()}")
+                    if (options.getString("natural_end") != "true") {
+                    runOnMainSync { service.youtubeControl("reveal_controls") }; Thread.sleep(500)
+                    var seek = false
+                    runOnMainSync { seek = service.youtubeControl("diagnostic_seek_end") }
+                    require(seek) { "cannot_seek_for_end_test" }
+                    Thread.sleep(1500)
+                    results.putString("youtube_seek", service.youtubeState().toString())
+                    }
+                    val endDeadline = android.os.SystemClock.elapsedRealtime()+90000
+                    while (runCatching { service.inspect().optString("package_name") }.getOrNull() != targetContext.packageName && android.os.SystemClock.elapsedRealtime() < endDeadline) Thread.sleep(500)
+                    require(service.inspect().optString("package_name") == targetContext.packageName) { "end_not_detected: ${service.youtubeState()}" }
+                    runOnMainSync { activity.startActivity(activity.packageManager.getLaunchIntentForPackage(YouTubeNavigator.PACKAGE)) }
+                    Thread.sleep(1500)
+                    require(!service.youtubeState().optBoolean("player")) { "old_player_left_after_end: ${service.youtubeState()}" }
+                    results.putString("youtube_closed", "no_player_after_reopen=true")
+                    runOnMainSync { activity.startActivity(android.content.Intent(activity, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
+                } else navigator.control("close")
+                "OK search=${search.getJSONArray("results").length()} fullscreen=true wake_pause=true close=true end_test=${options.getString("end_test") == "true"}"
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
+        if (mode == "maps_options") {
+            val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            check("maps_options") {
+                val deadline = android.os.SystemClock.elapsedRealtime() + 45000
+                while (TabletAccessibilityService.current == null && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250)
+                require(TabletAccessibilityService.current != null)
+                val person = EntryPresenceStore(targetContext).use { it.people.single { person -> person.displayName == options.getString("person") } }
+                VoiceIdentity.set(person.personId, person.displayName)
+                val navigator = MapsNavigator(activity)
+                val first = navigator.directions("home", "work", "transit")
+                require(first.optBoolean("ok") && first.getInt("selected_option") == 1 && first.getBoolean("route_view_restored")) { "first_route_not_restored" }
+                require(first.getInt("confirmed_option_count") >= 2) { "no_two_options_in_live_data" }
+                MapsNavigator.finish(activity, first.getLong("presentation_id"), 1500)
+                val second = navigator.alternative(0)
+                require(second.optBoolean("ok") && second.getInt("selected_option") == 2 && second.getBoolean("route_view_restored")) { "second_route_not_restored" }
+                require(second.getString("requested_origin") == first.getString("requested_origin") && second.getString("requested_destination") == first.getString("requested_destination"))
+                ConversationFace.end(targetContext); ConversationFace.begin()
+                val recalled = MapsNavigator(activity).lastRoute()
+                require(recalled.optBoolean("historical") && recalled.getInt("selected_option") == 2 && !recalled.has("presentation_id")) { "context_lost_after_new_wake" }
+                VoiceIdentity.set("different-diagnostic-speaker", "Other")
+                require(!MapsNavigator(activity).lastRoute().optBoolean("ok")) { "cross_speaker_context_leak" }
+                VoiceIdentity.set(person.personId, person.displayName)
+                if (options.getString("details") == "true") results.putString("screen", second.toString())
+                MapsNavigator.finish(activity, second.getLong("presentation_id"))
+                Thread.sleep(3000)
+                require(TabletAccessibilityService.current?.inspect()?.optString("package_name") == MapsNavigator.MAPS)
+                Thread.sleep(8500)
+                require(TabletAccessibilityService.current?.inspect()?.optString("package_name") == targetContext.packageName)
+                "OK first=1 next=2 options=${second.getInt("confirmed_option_count")} map_restored=true new_wake_context=true other_speaker_rejected=true return_timer=true"
             }
             finish(Activity.RESULT_OK, results); return
         }
