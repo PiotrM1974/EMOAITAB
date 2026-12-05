@@ -61,7 +61,11 @@ class DiagnosticsInstrumentation : Instrumentation() {
                 results.putString("youtube_ai_answer", answer.toString())
                 require(answer.optBoolean("resume_youtube_after_speech")) { "music_not_started" }
                 require(service.youtubeState().optBoolean("fullscreen")) { "music_not_fullscreen" }
-                runOnMainSync { YouTubePlayback.resume(activity) }
+                // Regression: fullscreen can collapse during the spoken acknowledgement/ad panel.
+                runOnMainSync { service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK) }
+                Thread.sleep(700)
+                YouTubeNavigator(activity).control("resume")
+                require(service.youtubeState().optBoolean("fullscreen")) { "fullscreen_not_restored_after_speech" }
                 Thread.sleep(3000)
                 require(!YouTubePlayback.paused) { "music_not_playing" }
                 runOnMainSync { YouTubePlayback.close(activity) }
