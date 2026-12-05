@@ -84,7 +84,8 @@ class TabletAccessibilityService : AccessibilityService() {
     fun youtubeResults(): List<String> = youtubeNodes().filter { it.isClickable && YouTubePolicy.videoResult(it.contentDescription?.toString().orEmpty()) }.map { it.contentDescription.toString() }.distinct()
     fun youtubeSelect(label: String): Boolean {
         if (!YouTubePolicy.videoResult(label)) return false
-        return youtubeNodes().singleOrNull { it.isClickable && it.contentDescription?.toString() == label }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        val key = YouTubePolicy.resultKey(label)
+        return youtubeNodes().singleOrNull { it.isClickable && YouTubePolicy.resultKey(it.contentDescription?.toString().orEmpty()) == key }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
     }
     fun youtubeState(): JSONObject {
         val all = youtubeNodes()
@@ -121,6 +122,9 @@ class TabletAccessibilityService : AccessibilityService() {
             })
         }
         if (action == "results_up" || action == "results_down") {
+            // Ads may occupy the entire viewport. The results list exists even with no organic row visible.
+            val resultsList = all.firstOrNull { it.viewIdResourceName == "com.google.android.youtube:id/results" && it.isScrollable }
+            if (resultsList != null) return resultsList.performAction(if (action == "results_up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             var container = all.firstOrNull { YouTubePolicy.videoResult(it.contentDescription?.toString().orEmpty()) }?.parent
             repeat(15) { if (container?.isScrollable != true) container = container?.parent }
             return container?.performAction(if (action == "results_up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
