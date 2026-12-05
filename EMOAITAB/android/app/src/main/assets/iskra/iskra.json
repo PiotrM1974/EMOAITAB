@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "states": ["idle", "listening", "thinking", "speaking", "offline", "muted"],
+  "faceExpressions": ["neutral", "curious", "happy", "surprised", "annoyed", "sad", "sleepy", "dizzy"],
+  "visualEffects": ["flower", "laugh", "music", "news", "sleep", "wake", "celebrate", "stars", "professor", "mail", "weather-sun", "weather-clouds", "weather-rain", "weather-wind", "weather-storm", "weather-snow", "weather-mixed"],
+  "weatherConditions": ["sunny", "cloudy", "rain", "windy", "storm", "snow", "mixed"],
+  "touchEvents": ["tap"],
+  "motionGestures": ["tilt-left", "tilt-right", "shake", "strong-shake", "picked-up", "set-down"],
+  "defaults": {
+    "timezone": "Europe/Warsaw",
+    "quietHours": { "start": "22:00", "end": "08:00" },
+    "maxUnpromptedPerDay": 3,
+    "minimumUnpromptedIntervalMinutes": 45,
+    "newsRefreshesPerDay": 2,
+    "newsExpiryHours": 12,
+    "captionEnabled": true,
+    "chattiness": 2,
+    "proactiveEnabled": true
+  },
+  "actions": {
+    "hue_set": { "room": "salon", "on": "boolean", "brightness": "integer 1..100" },
+    "tv_set": { "device": "samsung", "power": "boolean", "volume": "integer 0..100", "input": ["TV", "HDMI1", "HDMI2"] },
+    "play_set": { "device": "play", "power": "boolean", "channel": "integer 1..999" },
+    "cinema_scene": { "parameters": "none", "effect": "Hue 20%, TV on, HDMI1" },
+    "set_face_expression": { "expression": ["neutral", "curious", "happy", "surprised", "annoyed", "sad", "sleepy", "dizzy"], "duration_ms": "integer 500..8000" },
+    "set_face_effect": { "effect": "one value from visualEffects" },
+    "get_weather": { "location": "non-empty city name (2..100 characters); requires current web sources" },
+    "get_news": { "region": ["PL", "WORLD"], "result": "sourced current event with separate fact and opinion" }
+  },
+  "errors": ["invalid_command", "device_offline", "not_allowed"],
+  "demoNews": [
+    { "region": "PL", "title": "Przykładowy temat dnia", "fact": "To jest demonstracyjny wpis, nie aktualna wiadomość.", "opinion": "Moja opinia jest tu tylko przykładem. Włącz tryb OpenAI, żeby pobrać źródła.", "checkedAt": null, "topicKey": "demo-pl", "sources": [] },
+    { "region": "WORLD", "title": "Przykład wiadomości ze świata", "fact": "Ta informacja została przygotowana wyłącznie do demonstracji.", "opinion": "Nie będę udawać, że to najnowszy nagłówek.", "checkedAt": null, "topicKey": "demo-world", "sources": [] }
+  ]
+}
