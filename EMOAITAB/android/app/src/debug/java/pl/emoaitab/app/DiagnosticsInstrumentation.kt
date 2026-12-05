@@ -40,6 +40,9 @@ class DiagnosticsInstrumentation : Instrumentation() {
                     require(DirectOpenAiClient(targetContext, tools).ask("przedstaw się", null, "typed_question", false).getString("text") == LocalCommandPolicy.introduction(false))
                     VoiceIdentity.set("diagnostic-known-speaker", "Diagnostic")
                     require(DirectOpenAiClient(targetContext, tools).ask("kim jesteś", null, "typed_question", false).getString("text") == LocalCommandPolicy.introduction(true))
+                    require(DirectOpenAiClient(targetContext, tools).ask("kim jestem", null, "typed_question", false).getString("text").contains("Diagnostic"))
+                    VoiceIdentity.set(null, null, true)
+                    require(DirectOpenAiClient(targetContext, tools).ask("kim jestem", null, "typed_question", false).getString("text").contains("krótka"))
                     VoiceIdentity.set(null, null)
                     for (text in listOf("ile masz baterii", "głośniej", "ciszej")) {
                         val answer = DirectOpenAiClient(targetContext, tools).ask(text, null, "typed_question", false)
