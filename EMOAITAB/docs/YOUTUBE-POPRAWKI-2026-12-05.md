@@ -40,3 +40,11 @@ Test na tablecie 2026-12-05: observed_ad=true, skip_actions=1, po akcji ad=false
 Polecenia „puść/włącz/odtwórz muzykę…” wymuszają jako pierwszy krok search_youtube. AI wybiera utwór z rzeczywistych wyników, a nie uruchamia tylko poprzedni ekran aplikacji. Dla tej intencji list_apps/open_app są niedozwolone; instrukcje narzędzi obejmują muzykę i teledyski. Samo odtworzenie nie obiecuje playlist ani działania w tle.
 
 Test debug mode=youtube_ai używa rzeczywistego API i dokładnego polecenia „Puść muzykę relaksującą”, sprawdza flagę uruchomienia, pełny ekran i wznowienie. Tymczasowe logi diagnostyczne usunięto po analizie; klient API nie zapisuje logów.
+
+## Reklama zasłaniająca wyniki muzyki
+
+Na rzeczywistym ekranie „muzyka relaksacyjna” reklama OpenArt zajmowała cały obszar listy. Nie było widocznego zwykłego filmu, a przewijanie szukało kontenera wyłącznie nad kartą zwykłego filmu. Poprawka wybiera znany, przewijalny kontener YouTube id/results, także gdy widoczne są tylko reklamy. Wyszukiwanie przegląda do sześciu widoków zamiast uznawać samą reklamę za brak wyników. Diagnostyka youtube_ai najpierw sprawdza tę konkretną frazę, potem wykonuje polecenie przez AI.
+
+Drugi potwierdzony problem: opis karty filmu zmienia się przy przewijaniu (np. znika „Wyświetl kanał”). Dopasowanie całego opisu prowadziło do video_result_no_longer_visible. Dopasowanie używa teraz dokładnego tytułu i czasu nagrania, odrzuca reklamy, wymaga jednej pasującej widocznej karty. Wyniki są deduplikowane tym samym kluczem. Test jednostkowy sprawdza zmianę metadanych i odrzucenie innego tytułu. Limit przewinięć wstecz obejmuje wszystkie zebrane strony.
+
+Po poprawkach wykonano dwa kolejne udane testy youtube_ai na tablecie: wyszukanie „muzyka relaksacyjna” zwróciło 5 wyników, następnie prawdziwe AI wykonało search_youtube -> play_youtube_result dla „Puść muzykę relaksującą”. Wybrany utwór „Flying” odtwarzał się na pełnym ekranie. Potwierdzono ponowne wyszukanie po wcześniejszym odtwarzaniu. YouTubePolicyTest i 35 testów Node przeszły. APK z poprawkami zainstalowano bez usuwania danych.
