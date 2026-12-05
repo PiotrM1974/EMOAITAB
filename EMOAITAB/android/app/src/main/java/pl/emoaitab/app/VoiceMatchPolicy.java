@@ -7,5 +7,5 @@ public final class VoiceMatchPolicy {
         for(int i=0;i<a.length;i++){ if(!Float.isFinite(a[i]) || !Float.isFinite(b[i])) return -1; dot+=a[i]*b[i]; aa+=a[i]*a[i]; bb+=b[i]*b[i]; }
         return aa>0 && bb>0 ? dot/Math.sqrt(aa*bb) : -1;
     }
-    public static boolean confident(double best, double second) { return Double.isFinite(best) && best >= 0.78 && best-second >= 0.12; }
+    public static boolean confident(double best, double second) { return Double.isFinite(best) && best >= 0.70 && best-second >= 0.12; }
 }
