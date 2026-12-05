@@ -4,7 +4,7 @@
 
 **Status: zakończone.** Stan źródeł i SHA-256 zapisano w `BAZA-ISKRY.md`. Rewizja bazowa nadrzędnego repozytorium to `277b5a3`. Najnowszy test bazowy uruchomiony 2026-12-05 poleceniem `node --test` zakończył się wynikiem 26/26 zaliczonych.
 
-**GitHub.** Repozytorium `PiotrM1974/EMOAITAB` było zsynchronizowane do commita `4b503b0f2f2649520e0194aea4fc1bda45929284`; ostatnie zmiany i wynik builda czekają na synchronizację. Oryginalny projekt `PiotrM1974/EMOAI` sprawdzono ponownie w commicie `1d4b8c4557b5e97dfb076933b224bc8e18863929`. Przeniosłem nową politykę AI-only, poprawki tekstu interfejsu i osobowość modelu; przycisk mikrofonu, skrót klawiaturowy i spontaniczną mowę pozostawiłem wyłączone zgodnie z wymaganiami EMOAITAB.
+**GitHub.** Repozytorium `PiotrM1974/EMOAITAB` zsynchronizowano do commita `9b423cd712b5b5ce0d7509df68f1af6b96388ffd`. Ponowny przegląd oryginalnego `PiotrM1974/EMOAI` wykazał commity `fb51a5ccf9a06c733cb8d73c8945d308cdbb0d2b` i `d4c1126902ade350f99913373d29b240f6dfd3b0`. Zastosowałem właściwą dla tabletu poprawkę: połączenie z kanałem rozmowy jest inicjowane dopiero przy wysłaniu pytania, a nie przy starcie, wyborze trybu OpenAI ani dodaniu klucza. Zachowałem lokalne ograniczenie rozmowy głosowej do słowa „ISKRA” oraz wyłączyłem spontaniczną mowę, przycisk mikrofonu i klawiaturowy skrót. Zmiany kosmetyczne usuwające końcowe puste wiersze pominięto. Ulepszeń wiadomości ze źródłami nie przeniesiono: aplikacja tabletowa nie ma jeszcze usługi pobierania i weryfikacji wiadomości, a mówienie bez wywołania „ISKRA” byłoby sprzeczne z wymaganiami.
 
 ## T01 — niezależny APK i tryb Demo
 
