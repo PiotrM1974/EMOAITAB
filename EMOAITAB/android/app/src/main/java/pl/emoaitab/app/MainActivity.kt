@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.content.pm.PackageManager
 import android.util.Base64
 import android.media.ImageReader
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebResourceResponse
@@ -139,7 +140,10 @@ class MainActivity : Activity() {
                     .setTitle("Pokaż przedmiot ISKRZE?")
                     .setMessage("Aplikacja zrobi jedno zdjęcie i prześle je przez HTTPS do OpenAI, aby odpowiedzieć, co trzymasz. Zdjęcie nie zostanie zapisane na tablecie.")
                     .setNegativeButton("Anuluj", null)
-                    .setPositiveButton("Zrób jedno zdjęcie") { _, _ -> captureObjectOnce() }
+                    .setPositiveButton("Zrób jedno zdjęcie") { _, _ ->
+                        webView.evaluateJavascript("window.onEmoAiPending?.()", null)
+                        captureObjectOnce()
+                    }
                     .show()
             }
         }
@@ -232,7 +236,7 @@ class MainActivity : Activity() {
                 val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
                 val bytes = try {
                     val buffer = image.planes[0].buffer
-                    ByteArray(buffer.remaining()).also(buffer::get)
+                    ByteArray(buffer.remaining()).also { buffer.get(it) }
                 } finally { image.close() }
                 cleanup()
                 askAboutObject(Base64.encodeToString(bytes, Base64.NO_WRAP))
@@ -245,7 +249,16 @@ class MainActivity : Activity() {
                             session = configured
                             val request = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                                 addTarget(reader.surface)
-                                set(CaptureRequest.JPEG_ORIENTATION, 0)
+                                val sensor = characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                                val rotation = when (windowManager.defaultDisplay.rotation) {
+                                    Surface.ROTATION_90 -> 90
+                                    Surface.ROTATION_180 -> 180
+                                    Surface.ROTATION_270 -> 270
+                                    else -> 0
+                                }
+                                val front = characteristics.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                                    android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
+                                set(CaptureRequest.JPEG_ORIENTATION, if (front) (sensor + rotation) % 360 else (sensor - rotation + 360) % 360)
                                 set(CaptureRequest.JPEG_QUALITY, 60.toByte())
                             }.build()
                             configured.capture(request, object : CameraCaptureSession.CaptureCallback() {
@@ -275,3 +288,4 @@ class MainActivity : Activity() {
         const val CAMERA_REQUEST = 1002
     }
 }
+

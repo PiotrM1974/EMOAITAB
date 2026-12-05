@@ -50,3 +50,4 @@ export class Conversation {
 }
 
 window.onEmoAiResponse = result => window.iskraConversation?.receive(result);
+
