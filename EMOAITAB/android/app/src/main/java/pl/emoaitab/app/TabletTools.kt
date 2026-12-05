@@ -15,7 +15,10 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-class TabletTools(private val activity: Activity, private val capture: () -> String) {
+class TabletTools(private val activity: Activity, private val capture: () -> String, private val agendaFactory: () -> LocalAgenda) {
+    constructor(activity: Activity, capture: () -> String) : this(activity, capture, { LocalAgenda(activity) })
+    private val observedItems = mutableMapOf<String, String>()
+    private fun observed(items: JSONArray): JSONArray = items.also { for (i in 0 until it.length()) { val item = it.getJSONObject(i); observedItems[item.getString("id")] = item.getString("kind") } }
     private val audio = activity.getSystemService(AudioManager::class.java)
     private val prefs = activity.getSharedPreferences("iskra-tablet", Context.MODE_PRIVATE)
 
@@ -50,35 +53,44 @@ class TabletTools(private val activity: Activity, private val capture: () -> Str
             ui { activity.startActivity(android.content.Intent(activity, EnrollmentActivity::class.java).putExtra("name", name)) }
             JSONObject().put("ok", true).put("status", "rear_preview_opened_waiting_for_manual_shutter").put("not_yet_enrolled", true)
         }
-        "add_note" -> LocalAgenda(activity).use { JSONObject().put("ok", true).put("id", it.add("note", args.getString("text"), requestId)) }
-        "list_notes" -> LocalAgenda(activity).use { JSONObject().put("notes", it.items("kind='note' AND cancelled=0")) }
+        "add_note" -> agendaFactory().use { JSONObject().put("ok", true).put("id", it.add("note", args.getString("text"), requestId)) }
+        "list_notes" -> agendaFactory().use { JSONObject().put("notes", observed(it.find("note", args.optString("query")))).put("limit", 30) }
         "add_event" -> {
             val due = LocalAgenda.futureTime(args.getString("starts_at"))
             val minutes = args.getInt("remind_minutes")
             require(minutes in 0..525600)
-            val id = LocalAgenda(activity).use { it.add("event", args.getString("text"), requestId, due = due, remind = due - minutes * 60000L) }
+            val id = agendaFactory().use { it.add("event", args.getString("text"), requestId, due = due, remind = due - minutes * 60000L) }
             AgendaReminderReceiver.schedule(activity)
             ui { if (android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1010) }
             JSONObject().put("ok", true).put("id", id).put("starts_at", args.getString("starts_at")).put("remind_minutes", minutes)
                 .put("background_timing", "Android alarm may be delayed; foreground checks every 30 seconds")
         }
-        "list_events" -> LocalAgenda(activity).use { JSONObject().put("events", it.items("kind='event' AND cancelled=0 AND due_ms>=?", arrayOf((System.currentTimeMillis()-86400000L).toString()))) }
-        "cancel_item" -> LocalAgenda(activity).use { it.mark(args.getString("id"), "cancelled"); AgendaReminderReceiver.schedule(activity); JSONObject().put("ok", true) }
+        "list_events" -> agendaFactory().use { JSONObject().put("events", observed(it.find("event", args.optString("query")))).put("limit", 30) }
+        "delete_note", "cancel_event", "cancel_item" -> {
+            val id = args.getString("id")
+            val kind = observedItems[id] ?: error("Read the matching list before deleting; never guess an id")
+            require((name == "delete_note" && kind == "note") || (name == "cancel_event" && kind == "event") || name == "cancel_item")
+            val changed = agendaFactory().use { it.cancel(id, kind) }
+            if (changed && kind == "event") AgendaReminderReceiver.schedule(activity)
+            if (changed) observedItems.remove(id)
+            JSONObject().put("ok", changed).put("deleted", changed).put("id", id).put("kind", kind)
+                .put("error", if (changed) JSONObject.NULL else "item_not_found_or_already_deleted")
+        }
         "get_people" -> JSONObject().put("people", people())
         "leave_message" -> {
             val id = args.getString("person_id")
             val known = people(); require((0 until known.length()).any { known.getJSONObject(it).getString("id") == id })
-            LocalAgenda(activity).use { JSONObject().put("ok", true).put("id", it.add("message", args.getString("text"), requestId, personId = id)) }
+            agendaFactory().use { JSONObject().put("ok", true).put("id", it.add("message", args.getString("text"), requestId, personId = id)) }
         }
         "get_my_messages" -> {
             val person = ConversationFace.current()
             if (person == null) JSONObject().put("recognized", false).put("pending_count", JSONObject.NULL)
-            else LocalAgenda(activity).use { store -> JSONObject().put("recognized", true).put("person_id", person.id).put("name", person.name).put("pending_count", store.messages(person.id).length()) }
+            else agendaFactory().use { store -> JSONObject().put("recognized", true).put("person_id", person.id).put("name", person.name).put("pending_count", store.messages(person.id).length()) }
         }
         "read_person_messages" -> {
             val id = args.getString("person_id")
             require(MemoryDelivery.authorized(id)) { "recipient_confirmation_required" }
-            LocalAgenda(activity).use { store ->
+            agendaFactory().use { store ->
                 val pending = store.messages(id)
                 JSONObject().put("messages", JSONArray().also { if (pending.length() > 0) it.put(pending.getJSONObject(0)) })
                     .put("read_verbatim", true).put("person_id", id).put("remaining", (pending.length() - 1).coerceAtLeast(0))
@@ -190,9 +202,11 @@ class TabletTools(private val activity: Activity, private val capture: () -> Str
                     .put("parameters", JSONObject().put("type", "object").put("properties", properties).put("required", JSONArray(fields.map { it.first })).put("additionalProperties", false)))
             }
             extra("add_note", "Zapisz trwale lokalną notatkę na polecenie użytkownika.", "text" to "string")
-            extra("list_notes", "Odczytaj lokalne notatki (do 30).")
+            extra("list_notes", "Znajdź aktywne lokalne notatki, najnowsze najpierw, do 30. query: fragment treści; puste oznacza listę. Użyj także przed usunięciem, aby ustalić id. Jeśli limit jest osiągnięty, zawęź query.", "query" to "string")
             extra("add_event", "Dodaj lokalne wydarzenie lub zadanie z przypomnieniem. starts_at: ISO 8601 z przesunięciem strefy Warszawy, np. 2026-12-10T14:00:00+01:00. remind_minutes: ile minut wcześniej, 0 w terminie. Nie zgaduj niepodanej godziny; zapytaj. Gdy brak wyprzedzenia ustaw 0 i powiedz to użytkownikowi.", "text" to "string", "starts_at" to "string", "remind_minutes" to "integer")
-            extra("list_events", "Pokaż kalendarz lokalny i zadania od wczoraj (do 30).")
+            extra("list_events", "Znajdź aktywne wydarzenia, zadania i przypomnienia w lokalnym kalendarzu, także wcześniejsze. query: fragment treści; puste oznacza listę do 30. Użyj przed anulowaniem, dopasuj treść i termin; przy limicie zawęź query.", "query" to "string")
+            extra("delete_note", "USUŃ notatkę na polecenie skasuj, usuń, wykasuj, zapomnij tę notatkę. Najpierw list_notes i dokładne id z wyniku. Nie odczytuj ponownie zamiast usunięcia. Przy niejednoznaczności zapytaj, którą notatkę. Potwierdź dopiero gdy deleted=true.", "id" to "string")
+            extra("cancel_event", "USUŃ wydarzenie, zadanie lub przypomnienie: odwołaj wizytę, skasuj termin, usuń to z kalendarza. Najpierw list_events i dokładne id. Dopasuj termin i treść z rozmowy; przy niejednoznaczności zapytaj. deleted=true wyłącza też przyszłe przypomnienie.", "id" to "string")
             extra("cancel_item", "Anuluj notatkę, wydarzenie lub wiadomość tylko na wyraźne polecenie; najpierw odczytaj listę, nie zgaduj id.", "id" to "string")
             extra("get_people", "Lista lokalnie zarejestrowanych domowników i ich id; używaj przed zapisaniem wiadomości dla osoby.")
             extra("leave_message", "Zapisz wiadomość dla konkretnego domownika. person_id musi pochodzić z get_people. Gdy imię jest niejednoznaczne, zapytaj. Treść będzie odczytana po rozpoznaniu i zgodzie odbiorcy.", "person_id" to "string", "text" to "string")
