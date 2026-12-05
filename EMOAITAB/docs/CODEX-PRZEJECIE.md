@@ -1,6 +1,8 @@
 # Przejęcie EMOAITAB przez Codex
 
-Najnowsza poprawka: **0.3.1 (versionCode 4)**, ograniczenie obciążenia ONNX i usunięcie wyścigu przy zamykaniu modelu twarzy. Patrz [raport responsywności](NAPRAWA-RESPONSYWNOSCI-0.3.1.md). Diagnostyka usług: `adb shell dumpsys activity service pl.emoaitab.app/.IskraVoiceService` oraz analogicznie `.DoorPresenceService`; nie wypisują kluczy ani treści wypowiedzi. Test modelu: instrumentacja z `-e mode face_performance`, po niej ponownie uruchom MainActivity.
+Najnowsza wersja: **0.4.0 (versionCode 5)**. [Rozpoznawanie rozmówcy i test przedniej kamery](ROZMOWCA-0.4.0.md) zastępuje założenia o obserwacji drzwi. Powitania przy wejściu usunięte z działania. Rozpoznawanie aktywne tylko podczas rozmowy; personalizacja z lokalnego wyniku twarzy. Test z użytkownikiem potwierdzony: rozpoznanie przednią kamerą po około 1.4–1.5 s, poprawny wołacz w odpowiedzi. Dwa wcześniejsze profile tej samej osoby powodowały konflikt — połączono je za zgodą użytkownika, bez obniżania progów. Szczegóły w raporcie 0.4.0.
+
+Poprzednia poprawka: **0.3.1 (versionCode 4)**, ograniczenie obciążenia ONNX i usunięcie wyścigu przy zamykaniu modelu twarzy. Patrz [raport responsywności](NAPRAWA-RESPONSYWNOSCI-0.3.1.md). Diagnostyka usług: `adb shell dumpsys activity service pl.emoaitab.app/.IskraVoiceService` oraz analogicznie `.DoorPresenceService`; nie wypisują kluczy ani treści wypowiedzi. Test modelu: instrumentacja z `-e mode face_performance`, po niej ponownie uruchom MainActivity.
 
 ## Aktualizacja: narzędzia tabletu 0.3.0
 
