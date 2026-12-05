@@ -16,6 +16,20 @@ class DiagnosticsInstrumentation : Instrumentation() {
         fun check(name: String, run: () -> String) {
             results.putString(name, runCatching(run).getOrElse { "FAIL: " + it.javaClass.simpleName + " " + it.message.orEmpty().take(100) })
         }
+        if (mode == "profile_presence") {
+            check("profile_presence") {
+                val name = options.getString("person") ?: error("person_required")
+                EntryPresenceStore(targetContext).use { store ->
+                    val people = store.people.filter { it.displayName.equals(name, ignoreCase = true) }
+                    require(people.size == 1) { "profile_missing_or_ambiguous" }
+                    val person = people.single()
+                    val face = person.embedding
+                    val voice = store.voiceProfiles.singleOrNull { it.personId == person.personId }?.embedding
+                    "OK face_saved=${face != null} face_readable=${face != null && face.size >= 64 && face.all { it.isFinite() }} voice_saved=${voice != null} voice_readable=${voice != null && voice.size == 128 && voice.all { it.isFinite() }}"
+                }
+            }
+            finish(Activity.RESULT_OK, results); return
+        }
         if (mode == "local_commands") {
             val activity = startActivitySync(android.content.Intent(targetContext, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             check("local_commands") {
