@@ -5,11 +5,22 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Local, transactional person state and one-use entry events. Face images are never stored here. */
 public final class EntryPresenceStore extends SQLiteOpenHelper {
     private static final String DATABASE = "emoaitab-presence.db";
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
+    private static final String FACE_KEY_ALIAS = "emoaitab.face.profiles.aes";
 
     public EntryPresenceStore(Context context) {
         super(context, DATABASE, null, VERSION);
@@ -17,13 +28,13 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE people (person_id TEXT PRIMARY KEY NOT NULL, display_name TEXT NOT NULL, presence TEXT NOT NULL DEFAULT 'UNKNOWN')");
+        db.execSQL("CREATE TABLE people (person_id TEXT PRIMARY KEY NOT NULL, display_name TEXT NOT NULL, presence TEXT NOT NULL DEFAULT 'UNKNOWN', encrypted_embedding BLOB)");
         db.execSQL("CREATE TABLE entry_events (entry_id TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL, direction TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, greeting_state TEXT NOT NULL)");
         db.execSQL("CREATE INDEX entry_events_person_idx ON entry_events(person_id, created_at_ms)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("No automatic migration is defined for EMOAITAB presence data.");
+        if (oldVersion < 2) db.execSQL("ALTER TABLE people ADD COLUMN encrypted_embedding BLOB");
     }
 
     public synchronized void savePerson(String personId, String displayName) {
@@ -35,6 +46,42 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.insertWithOnConflict("people", null, values, SQLiteDatabase.CONFLICT_IGNORE);
         db.update("people", values, "person_id=?", new String[]{personId});
+    }
+
+    /** Stores only a KeyStore-encrypted normalized SFace vector; no face image is persisted. */
+    public synchronized void savePerson(String personId, String displayName, float[] embedding) {
+        requireId(personId, "personId");
+        if (displayName == null || displayName.trim().isEmpty() || displayName.length() > 80) throw new IllegalArgumentException("Invalid display name");
+        if (embedding == null || embedding.length < 64 || embedding.length > 2048) throw new IllegalArgumentException("Invalid face embedding");
+        ByteBuffer bytes = ByteBuffer.allocate(embedding.length * Float.BYTES);
+        double norm = 0;
+        for (float value : embedding) {
+            if (!Float.isFinite(value)) throw new IllegalArgumentException("Invalid face embedding");
+            bytes.putFloat(value);
+            norm += value * value;
+        }
+        if (norm < 0.9 || norm > 1.1) throw new IllegalArgumentException("Face embedding must be normalized");
+        ContentValues values = new ContentValues();
+        values.put("person_id", personId);
+        values.put("display_name", displayName.trim());
+        values.put("encrypted_embedding", encrypt(bytes.array()));
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.insertWithOnConflict("people", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
+    public synchronized List<PersonProfile> getPeople() {
+        List<PersonProfile> people = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query("people", new String[]{"person_id", "display_name", "presence", "encrypted_embedding"}, null, null, null, null, "display_name")) {
+            while (cursor.moveToNext()) {
+                float[] embedding = cursor.isNull(3) ? null : decryptEmbedding(cursor.getBlob(3));
+                people.add(new PersonProfile(cursor.getString(0), cursor.getString(1), cursor.getString(2), embedding));
+            }
+        }
+        return people;
     }
 
     /** Stores the state change and greeting event in a single transaction. */
@@ -138,4 +185,57 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
             this.presence = presence;
         }
     }
+
+    public static final class PersonProfile {
+        public final String personId;
+        public final String displayName;
+        public final String presence;
+        public final float[] embedding;
+        private PersonProfile(String id, String name, String state, float[] vector) {
+            personId = id; displayName = name; presence = state; embedding = vector;
+        }
+    }
+
+    private static byte[] encrypt(byte[] clear) {
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, faceKey());
+            byte[] iv = cipher.getIV();
+            byte[] encrypted = cipher.doFinal(clear);
+            return ByteBuffer.allocate(1 + iv.length + encrypted.length).put((byte) iv.length).put(iv).put(encrypted).array();
+        } catch (Exception error) { throw new IllegalStateException("Unable to encrypt local face profile", error); }
+    }
+
+    private static float[] decryptEmbedding(byte[] stored) {
+        try {
+            ByteBuffer input = ByteBuffer.wrap(stored);
+            int ivLength = Byte.toUnsignedInt(input.get());
+            if (ivLength != 12 || input.remaining() <= ivLength) throw new IllegalArgumentException("Invalid face profile");
+            byte[] iv = new byte[ivLength]; input.get(iv);
+            byte[] encrypted = new byte[input.remaining()]; input.get(encrypted);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, faceKey(), new GCMParameterSpec(128, iv));
+            ByteBuffer vector = ByteBuffer.wrap(cipher.doFinal(encrypted));
+            if (vector.remaining() == 0 || vector.remaining() % Float.BYTES != 0) throw new IllegalArgumentException("Invalid face embedding");
+            float[] result = new float[vector.remaining() / Float.BYTES];
+            for (int i = 0; i < result.length; i++) result[i] = vector.getFloat();
+            return result;
+        } catch (Exception error) { throw new IllegalStateException("Unable to read local face profile", error); }
+    }
+
+    private static SecretKey faceKey() throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        java.security.Key existing = store.getKey(FACE_KEY_ALIAS, null);
+        if (existing instanceof SecretKey) return (SecretKey) existing;
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(FACE_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build());
+        return generator.generateKey();
+    }
 }
+

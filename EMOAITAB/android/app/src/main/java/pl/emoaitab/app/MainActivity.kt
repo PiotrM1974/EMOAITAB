@@ -13,8 +13,12 @@ import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Build
 import android.os.Bundle
 import android.content.pm.PackageManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.util.Base64
 import android.media.ImageReader
 import android.view.Surface
@@ -29,13 +33,36 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private val networkExecutor = Executors.newSingleThreadExecutor()
     private val appHost = "appassets.androidplatform.net"
     private val assetPrefix = "/assets/iskra/"
+    private var voiceRequestPending = false
+    private var receiverRegistered = false
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
+
+    private val voiceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: android.content.Intent?) {
+            when (intent?.action) {
+                IskraVoiceService.ACTION_STATE -> {
+                    val state = intent.getStringExtra("state") ?: ""
+                    if (this@MainActivity::webView.isInitialized) webView.evaluateJavascript("window.onIskraVoiceState?.(${JSONObject.quote(state)})", null)
+                }
+                IskraVoiceService.ACTION_QUESTION -> {
+                    val text = intent.getStringExtra("text") ?: return
+                    voiceRequestPending = true
+                    if (this@MainActivity::webView.isInitialized) webView.evaluateJavascript("window.onIskraVoiceText?.(${JSONObject.quote(text)})", null)
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +102,29 @@ class MainActivity : Activity() {
         }
         setContentView(webView)
         webView.loadUrl("https://$appHost/assets/iskra/index.html")
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, IntentFilter().apply {
+            addAction(IskraVoiceService.ACTION_STATE)
+            addAction(IskraVoiceService.ACTION_QUESTION)
+        }, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(voiceReceiver, IntentFilter().apply {
+            addAction(IskraVoiceService.ACTION_STATE)
+            addAction(IskraVoiceService.ACTION_QUESTION)
+        })
+        receiverRegistered = true
+        textToSpeech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val locale = Locale("pl", "PL")
+                ttsReady = textToSpeech?.setLanguage(locale)?.let { it >= TextToSpeech.LANG_AVAILABLE } == true
+            }
+        }
+        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onDone(utteranceId: String?) { runOnUiThread { resumeVoiceListener() } }
+            @Deprecated("Deprecated in API 21")
+            override fun onError(utteranceId: String?) { runOnUiThread { resumeVoiceListener() } }
+            override fun onError(utteranceId: String?, errorCode: Int) { runOnUiThread { resumeVoiceListener() } }
+        })
+        requestWakeWordPermissionIfNeeded()
     }
 
     override fun onBackPressed() {
@@ -95,13 +145,36 @@ class MainActivity : Activity() {
         if (requestCode == CAMERA_REQUEST) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) captureObjectOnce()
             else deliverAiResult(false, null)
+        } else if (requestCode == MICROPHONE_REQUEST) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceService()
         }
     }
 
     override fun onDestroy() {
         networkExecutor.shutdownNow()
+        if (receiverRegistered) unregisterReceiver(voiceReceiver)
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
         if (this::webView.isInitialized) webView.destroy()
         super.onDestroy()
+    }
+
+    private fun requestWakeWordPermissionIfNeeded() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceService()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Rozmowa po słowie ISKRA")
+            .setMessage("Polski model Vosk nasłuchuje lokalnie i wysyła do AI wyłącznie wypowiedź po wykryciu słowa „ISKRA”. Dźwięk z czuwania nie opuszcza tabletu.")
+            .setNegativeButton("Nie teraz", null)
+            .setPositiveButton("Włącz nasłuch") { _, _ -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE_REQUEST) }
+            .show()
+    }
+
+    private fun startVoiceService() {
+        val intent = android.content.Intent(this, IskraVoiceService::class.java)
+        runCatching { if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent) }
     }
 
     private fun blockedResponse() = WebResourceResponse("text/plain", "UTF-8", "Blocked".byteInputStream())
@@ -189,7 +262,16 @@ class MainActivity : Activity() {
         val payload = (result ?: JSONObject()).put("ok", ok)
         runOnUiThread {
             if (this::webView.isInitialized) webView.evaluateJavascript("window.onEmoAiResponse?.(${payload})", null)
+            if (voiceRequestPending) {
+                voiceRequestPending = false
+                if (ok && ttsReady) textToSpeech?.speak(result?.optString("text").orEmpty(), TextToSpeech.QUEUE_FLUSH, null, "emoaitab-voice-answer")
+                else resumeVoiceListener()
+            }
         }
+    }
+
+    private fun resumeVoiceListener() {
+        sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_RESUME).setPackage(packageName))
     }
 
     private fun askAboutObject(jpegBase64: String) {
@@ -286,6 +368,7 @@ class MainActivity : Activity() {
     private companion object {
         const val SETTINGS_REQUEST = 1001
         const val CAMERA_REQUEST = 1002
+        const val MICROPHONE_REQUEST = 1003
     }
 }
 

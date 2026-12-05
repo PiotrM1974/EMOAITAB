@@ -13,6 +13,7 @@ dist/
 android/.gradle/
 android/.gradle-home/
 android/local.properties
+android/models/
 android/**/build/
 Thumbs.db
 .DS_Store

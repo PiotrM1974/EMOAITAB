@@ -1,0 +1,195 @@
+package pl.emoaitab.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import java.io.File
+import java.nio.FloatBuffer
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Local YuNet detection and SFace embeddings. Only vectors leave this class; frames are not retained. */
+class LocalFaceEngine(context: Context) : AutoCloseable {
+    private val environment = OrtEnvironment.getEnvironment()
+    private val yunet: OrtSession
+    private val sface: OrtSession
+
+    init {
+        val directory = File(context.noBackupFilesDir, "face-models").apply { mkdirs() }
+        yunet = environment.createSession(copyAsset(context, "face_detection_yunet_2023mar.onnx", directory).absolutePath, OrtSession.SessionOptions())
+        sface = environment.createSession(copyAsset(context, "face_recognition_sface_2021dec.onnx", directory).absolutePath, OrtSession.SessionOptions())
+    }
+
+    fun detect(frame: Bitmap, threshold: Float = 0.82f): List<Face> {
+        val input = FloatArray(3 * INPUT_SIDE * INPUT_SIDE)
+        val sx = INPUT_SIDE.toFloat() / frame.width
+        val sy = INPUT_CONTENT_HEIGHT.toFloat() / frame.height
+        val pixels = IntArray(frame.width * frame.height)
+        frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
+        for (y in 0 until INPUT_CONTENT_HEIGHT) {
+            val sourceY = min(frame.height - 1, (y / sy).toInt())
+            for (x in 0 until INPUT_SIDE) {
+                val sourceX = min(frame.width - 1, (x / sx).toInt())
+                val color = pixels[sourceY * frame.width + sourceX]
+                val offset = y * INPUT_SIDE + x
+                input[offset] = (color and 0xff).toFloat() // YuNet expects BGR
+                input[INPUT_SIDE * INPUT_SIDE + offset] = ((color shr 8) and 0xff).toFloat()
+                input[2 * INPUT_SIDE * INPUT_SIDE + offset] = ((color shr 16) and 0xff).toFloat()
+            }
+        }
+        val tensor = OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), longArrayOf(1, 3, INPUT_SIDE.toLong(), INPUT_SIDE.toLong()))
+        val outputs = yunet.run(mapOf(yunet.inputNames.first() to tensor))
+        tensor.close()
+        outputs.use { result ->
+            val candidates = mutableListOf<Face>()
+            for (stride in STRIDES) {
+                val cls = flatten(result["cls_$stride"].get().value)
+                val obj = flatten(result["obj_$stride"].get().value)
+                val boxes = flatten(result["bbox_$stride"].get().value)
+                val landmarks = flatten(result["kps_$stride"].get().value)
+                val columns = INPUT_SIDE / stride
+                val rows = INPUT_SIDE / stride
+                for (index in 0 until columns * rows) {
+                    val score = sqrt((cls[index].coerceIn(0f, 1f) * obj[index].coerceIn(0f, 1f)).toDouble()).toFloat()
+                    if (score < threshold) continue
+                    val row = index / columns
+                    val column = index % columns
+                    val centerX = (column + boxes[index * 4]) * stride
+                    val centerY = (row + boxes[index * 4 + 1]) * stride
+                    val width = exp(boxes[index * 4 + 2].toDouble()).toFloat() * stride
+                    val height = exp(boxes[index * 4 + 3].toDouble()).toFloat() * stride
+                    val points = Array(5) { p ->
+                        floatArrayOf(
+                            (landmarks[index * 10 + p * 2] + column) * stride / sx,
+                            (landmarks[index * 10 + p * 2 + 1] + row) * stride / sy
+                        )
+                    }
+                    candidates += Face(
+                        (centerX - width / 2) / sx, (centerY - height / 2) / sy,
+                        width / sx, height / sy, points, score
+                    )
+                }
+            }
+            return suppress(candidates)
+        }
+    }
+
+    fun embedding(frame: Bitmap, face: Face): FloatArray {
+        val aligned = align(frame, face.landmarks)
+        val pixels = IntArray(aligned.width * aligned.height)
+        aligned.getPixels(pixels, 0, aligned.width, 0, 0, aligned.width, aligned.height)
+        val plane = aligned.width * aligned.height
+        val input = FloatArray(3 * plane)
+        for (i in pixels.indices) {
+            val color = pixels[i]
+            input[i] = ((color shr 16) and 0xff).toFloat() // SFace feature() swaps BGR to RGB
+            input[plane + i] = ((color shr 8) and 0xff).toFloat()
+            input[2 * plane + i] = (color and 0xff).toFloat()
+        }
+        aligned.recycle()
+        val tensor = OnnxTensor.createTensor(environment, FloatBuffer.wrap(input), longArrayOf(1, 3, 112, 112))
+        val result = sface.run(mapOf(sface.inputNames.first() to tensor))
+        tensor.close()
+        val values = result.use { flatten(it[sface.outputNames.first()].get().value) }
+        val norm = sqrt(values.sumOf { it.toDouble() * it.toDouble() }).toFloat().coerceAtLeast(1e-8f)
+        return FloatArray(values.size) { values[it] / norm }
+    }
+
+    override fun close() {
+        yunet.close()
+        sface.close()
+    }
+
+    data class Face(val x: Float, val y: Float, val width: Float, val height: Float, val landmarks: Array<FloatArray>, val confidence: Float)
+
+    companion object {
+        private const val INPUT_SIDE = 640
+        private const val INPUT_CONTENT_HEIGHT = 480
+        private val STRIDES = intArrayOf(8, 16, 32)
+        private val TEMPLATE = arrayOf(
+            floatArrayOf(38.2946f, 51.6963f), floatArrayOf(73.5318f, 51.5014f),
+            floatArrayOf(56.0252f, 71.7366f), floatArrayOf(41.5493f, 92.3655f), floatArrayOf(70.7299f, 92.2041f)
+        )
+
+        private fun copyAsset(context: Context, name: String, directory: File): File {
+            val target = File(directory, name)
+            if (!target.exists() || target.length() == 0L) context.assets.open(name).use { input -> target.outputStream().use(input::copyTo) }
+            return target
+        }
+
+        private fun flatten(value: Any?): FloatArray {
+            val result = ArrayList<Float>()
+            fun walk(item: Any?) {
+                when (item) {
+                    is FloatArray -> item.forEach(result::add)
+                    is Array<*> -> item.forEach(::walk)
+                    is Number -> result.add(item.toFloat())
+                    else -> throw IllegalStateException("Unexpected ONNX tensor output")
+                }
+            }
+            walk(value)
+            return result.toFloatArray()
+        }
+
+        private fun align(source: Bitmap, landmarks: Array<FloatArray>): Bitmap {
+            val srcX = landmarks.map { it[0] }.average().toFloat()
+            val srcY = landmarks.map { it[1] }.average().toFloat()
+            val dstX = TEMPLATE.map { it[0] }.average().toFloat()
+            val dstY = TEMPLATE.map { it[1] }.average().toFloat()
+            var dot = 0.0
+            var cross = 0.0
+            var variance = 0.0
+            for (i in 0 until 5) {
+                val x = landmarks[i][0] - srcX
+                val y = landmarks[i][1] - srcY
+                val u = TEMPLATE[i][0] - dstX
+                val v = TEMPLATE[i][1] - dstY
+                dot += x * u + y * v
+                cross += x * v - y * u
+                variance += x * x + y * y
+            }
+            val a = (dot / variance).toFloat()
+            val b = (cross / variance).toFloat()
+            val denominator = a * a + b * b
+            val tx = dstX - a * srcX + b * srcY
+            val ty = dstY - b * srcX - a * srcY
+            val pixels = IntArray(112 * 112)
+            for (y in 0 until 112) for (x in 0 until 112) {
+                val dx = x - tx
+                val dy = y - ty
+                val sx = (a * dx + b * dy) / denominator
+                val sy = (-b * dx + a * dy) / denominator
+                val ix = sx.toInt().coerceIn(0, source.width - 1)
+                val iy = sy.toInt().coerceIn(0, source.height - 1)
+                pixels[y * 112 + x] = source.getPixel(ix, iy)
+            }
+            return Bitmap.createBitmap(pixels, 112, 112, Bitmap.Config.ARGB_8888)
+        }
+
+        private fun suppress(faces: List<Face>): List<Face> {
+            val candidates = faces.sortedByDescending { it.confidence }.toMutableList()
+            val kept = mutableListOf<Face>()
+            while (candidates.isNotEmpty() && kept.size < 12) {
+                val best = candidates.removeAt(0)
+                kept += best
+                candidates.removeAll { iou(best, it) > 0.30f }
+            }
+            return kept
+        }
+
+        private fun iou(a: Face, b: Face): Float {
+            val left = max(a.x, b.x)
+            val top = max(a.y, b.y)
+            val right = min(a.x + a.width, b.x + b.width)
+            val bottom = min(a.y + a.height, b.y + b.height)
+            val overlap = max(0f, right - left) * max(0f, bottom - top)
+            val union = a.width * a.height + b.width * b.height - overlap
+            return if (union > 0f) overlap / union else 0f
+        }
+    }
+}
+

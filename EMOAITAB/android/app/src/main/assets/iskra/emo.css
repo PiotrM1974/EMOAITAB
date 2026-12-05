@@ -231,8 +231,7 @@ body {
 .face-frame[data-effect="celebrate"] [data-effect-art="celebrate"],
 .face-frame[data-effect="stars"] [data-effect-art="stars"] { display: block; }
 .face-frame[data-effect="professor"] [data-effect-art="professor"],
-.face-frame[data-effect="mail"] [data-effect-art="mail"],
-.face-frame[data-effect^="weather-"] [data-effect-art^="weather-"] { display: block; }
+.face-frame[data-effect="mail"] [data-effect-art="mail"] { display: block; }
 .face-frame[data-effect="flower"] [data-effect-art="flower"],
 .face-frame[data-effect="laugh"] [data-effect-art="laugh"],
 .face-frame[data-effect="music"] [data-effect-art="music"],
@@ -337,3 +336,4 @@ body {
   .workbench { grid-template-columns: 1fr; }
   .face-frame { border-radius: 0; }
 }
+
