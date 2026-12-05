@@ -87,7 +87,7 @@ class DoorPresenceService : Service() {
         val manager = getSystemService(CAMERA_SERVICE) as CameraManager
         val cameraId = manager.cameraIdList.firstOrNull { id ->
             manager.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
-                android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+                android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT
         } ?: manager.cameraIdList.firstOrNull() ?: run { stopSelf(); return }
         val characteristics = manager.getCameraCharacteristics(cameraId)
         val sizes = characteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
