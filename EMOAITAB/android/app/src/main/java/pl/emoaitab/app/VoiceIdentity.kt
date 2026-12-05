@@ -4,6 +4,10 @@ object VoiceIdentity {
     @Volatile var personId: String? = null
     @Volatile var name: String? = null
     @Volatile private var observedAt = 0L
-    fun set(id: String?, displayName: String?) { personId = id; name = displayName; observedAt = System.currentTimeMillis() }
-    fun currentName(): String? = if (System.currentTimeMillis() - observedAt < 30000) name else null
+    @Synchronized fun set(id: String?, displayName: String?) { personId = id; name = displayName; observedAt = android.os.SystemClock.elapsedRealtime() }
+    @Synchronized fun current(): ConversationFace.Person? {
+        val id = ConversationIdentityPolicy.speaker(personId, android.os.SystemClock.elapsedRealtime() - observedAt < 30000) ?: return null
+        return name?.let { ConversationFace.Person(id, it) }
+    }
+    fun currentName(): String? = current()?.name
 }
