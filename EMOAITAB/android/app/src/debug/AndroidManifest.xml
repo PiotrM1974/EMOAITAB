@@ -1,3 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <instrumentation android:name=".DiagnosticsInstrumentation" android:targetPackage="pl.emoaitab.app" android:label="ISKRA diagnostics" />
+    <application>
+        <!-- Debug-only manual test entry. No capture occurs without pressing the shutter. -->
+        <activity-alias android:name=".DebugEnrollment" android:targetActivity=".EnrollmentActivity" android:exported="true" />
+    </application>
 </manifest>
