@@ -1,5 +1,15 @@
 # Przejęcie EMOAITAB przez Codex
 
+## Aktualizacja: narzędzia tabletu 0.3.0
+
+Dodatkowo użytkownik wybrał 10 sekund dowolnej kontynuacji wypowiedzi po odpowiedzi (bez ponownego ISKRA), lokalne zakończenie „przestań słuchać” oraz identyfikację mówcy. Zgodził się na pobranie Vosk spk 0.4. Polecenie „ucz się głosu” ma zapytać czyjego, a po imieniu uruchomić pięć zdań wyświetlanych kolejno. Moduły: VoiceEnrollmentActivity, VoiceIdentity, VoiceMatchPolicy, SpeakerModelFiles, FollowUpWindow; integracja w IskraVoiceService. Nie mylić identyfikacji mówcy z transkrypcją. Nie zmieniaj wybranego swobodnego okna na filtrowanie tylko komend bez uzgodnienia z użytkownikiem. Miej świadomość ryzyka reakcji na rozmowę innych w tym oknie.
+
+Nowsze decyzje i bieżąca implementacja są w [FUNKCJE-0.3.0.md](FUNKCJE-0.3.0.md). Zastępują wcześniejsze stwierdzenie o braku kontekstu rozmowy i ograniczeniu kamery do regexu. AI ma funkcje do kamery, głośności/jasności, lokalnych notatek/kalendarza, wiadomości, zdjęć, ekranu treści i nawigacji. Lokalny kalendarz/notatki i pytanie adresata przed odczytem zostały wybrane przez użytkownika. Osobno zatwierdzono i włączono usługę dostępności Androida. Nie oznacza to zgody na dowolne zakupy, wysyłanie poza aplikację czy zmianę uprawnień.
+
+Nowe moduły: TabletTools, TabletToolPolicy, FrontCameraCapture, LocalAgenda, AgendaReminderReceiver, MemoryDelivery, ContentActivity, EnrollmentActivity, PhotoPickerActivity, TabletAccessibilityService. DiagnosticsInstrumentation `-e mode tablet_tools` testuje je i wykonuje kilka żądań OpenAI; po każdym uruchomieniu instrumentacji ponownie uruchom MainActivity, bo Android kończy proces testowanej aplikacji. Nie zostawiaj użytkownika na pulpicie. Testy tworzą i anulują oznaczone wpisy DIAG oraz usuwają własne syntetyczne zdjęcie; nie wolno czyścić danych użytkownika.
+
+Wersja APK: versionCode 3, versionName 0.3.0. Używa tego samego podpisu co aktualizacje Wi-Fi. Po kolejnej zmianie wymagającej wydania zwiększ versionCode. W komunikatach nie obiecuj, że AI ma nieograniczony dostęp do całego Androida; zakres wynika z narzędzi i faktycznych zgód systemowych.
+
 Stan: 2026-12-05. Repozytorium: https://github.com/PiotrM1974/EMOAITAB. Projekt Android znajduje się w podkatalogu `EMOAITAB/android`, nie w katalogu głównym repozytorium. Nie przenoś automatycznie rozwiązań z historycznych planów bez sprawdzenia aktualnego kodu i poniższych decyzji.
 
 ## Polecenie startowe dla Codex
