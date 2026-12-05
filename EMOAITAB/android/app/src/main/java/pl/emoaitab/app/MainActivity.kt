@@ -133,6 +133,7 @@ class MainActivity : Activity() {
         })
         receiverRegistered = true
         requestWakeWordPermissionIfNeeded()
+        resumeVoiceListener()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -187,6 +188,7 @@ class MainActivity : Activity() {
         networkExecutor.shutdownNow()
         if (receiverRegistered) unregisterReceiver(voiceReceiver)
         openAiVoice.close()
+        resumeVoiceListener()
 
         runCatching { faceEngine?.close() }
         if (this::webView.isInitialized) webView.destroy()
@@ -337,6 +339,10 @@ class MainActivity : Activity() {
     }
 
     inner class AndroidGateway {
+        @JavascriptInterface fun setQuietHours(start: String, end: String) {
+            val valid = Regex("([01][0-9]|2[0-3]):[0-5][0-9]")
+            if (valid.matches(start) && valid.matches(end)) getSharedPreferences("iskra-quiet", MODE_PRIVATE).edit().putString("start", start).putString("end", end).apply()
+        }
         @JavascriptInterface fun isPaired(): Boolean = SecureOpenAiStore(applicationContext).load() != null
         @JavascriptInterface fun resumeVoiceListener() = this@MainActivity.resumeVoiceListener()
 
@@ -374,7 +380,7 @@ class MainActivity : Activity() {
             if (!isTrustedAppPage() || text.isBlank() || text.length > 1500) return
             runOnUiThread {
                 sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_PAUSE).setPackage(packageName))
-                openAiVoice.speak(text, "happy") { resumeVoiceListener() }
+                openAiVoice.speak(text, "happy", canPlay = { !quietHoursNow() }) { resumeVoiceListener() }
             }
         }
 
@@ -492,6 +498,16 @@ class MainActivity : Activity() {
 
     private fun resumeVoiceListener() {
         sendBroadcast(android.content.Intent(IskraVoiceService.ACTION_RESUME).setPackage(packageName))
+    }
+
+    private fun quietHoursNow(): Boolean {
+        val settings = getSharedPreferences("iskra-quiet", MODE_PRIVATE)
+        fun minute(value: String): Int = value.substringBefore(':').toInt() * 60 + value.substringAfter(':').toInt()
+        val start = minute(settings.getString("start", "22:00")!!)
+        val end = minute(settings.getString("end", "08:00")!!)
+        val time = java.time.ZonedDateTime.now(java.time.ZoneId.of("Europe/Warsaw"))
+        val now = time.hour * 60 + time.minute
+        return start == end || if (start < end) now >= start && now < end else now >= start || now < end
     }
 
     private fun askAboutObject(jpegBase64: String) {
