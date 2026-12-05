@@ -174,7 +174,18 @@ $("#openai-mode").addEventListener("click", () => switchMode("openai"));
 $("#object-view").addEventListener("click", () => { if (typeof window.AndroidGateway?.confirmObjectView !== "function") return toast("Podgląd przedmiotu będzie dostępny po skonfigurowaniu usługi EMOAITAB."); window.AndroidGateway.confirmObjectView(); });
 $("#configure-openai").addEventListener("click", () => { if (typeof window.AndroidGateway?.openSettings !== "function") return toast("Ustawienia wymagają uruchomienia aplikacji Android."); window.AndroidGateway.openSettings(); });
 $("#mute-button").addEventListener("click", () => { muted = !muted; $("#mute-button").setAttribute("aria-pressed", String(muted)); setState(muted ? "muted" : "idle"); });
-$("#face-frame").addEventListener("click", () => { stopExpressionTour(); triggerMotionReaction("tap"); });
+function openSettingsPanel() { configureSettings(); renderResidents(); $("#settings-panel").classList.remove("hidden"); }
+let settingsHoldTimer = 0;
+let settingsHoldTriggered = false;
+const faceFrame = $("#face-frame");
+faceFrame.addEventListener("pointerdown", () => {
+  settingsHoldTriggered = false;
+  settingsHoldTimer = window.setTimeout(() => { settingsHoldTriggered = true; openSettingsPanel(); }, 1500);
+});
+const clearSettingsHold = () => { if (settingsHoldTimer) window.clearTimeout(settingsHoldTimer); settingsHoldTimer = 0; };
+["pointerup", "pointercancel", "pointerleave"].forEach(type => faceFrame.addEventListener(type, clearSettingsHold));
+faceFrame.addEventListener("contextmenu", event => event.preventDefault());
+faceFrame.addEventListener("click", () => { if (settingsHoldTriggered) { settingsHoldTriggered = false; return; } stopExpressionTour(); triggerMotionReaction("tap"); });
 document.querySelectorAll("[data-motion-demo]").forEach(button => button.addEventListener("click", () => { stopExpressionTour(); triggerMotionReaction(button.dataset.motionDemo); }));
 $("#expression-tour").addEventListener("click", () => { if (expressionTourTimer) { stopExpressionTour(); setFaceExpression("neutral"); $("#caption").textContent = "Pokaz zatrzymany."; } else playExpressionTour(); });
 document.querySelectorAll("[data-expression-demo]").forEach(button => button.addEventListener("click", () => { stopExpressionTour(); const expression = button.dataset.expressionDemo; setFaceExpression(expression, 2000); $("#caption").textContent = `Mimika: ${button.textContent.toLowerCase()}.`; }));
@@ -185,7 +196,7 @@ $("#cinema-scene").addEventListener("click", () => { const result = home.perform
 async function refreshNews() { return null; }
 $("#refresh-news").addEventListener("click", () => { if (mode === "demo") { const selected = $("#news-region").value; news = selected === "PL" ? { title: "Przykładowy temat dnia", fact: "To treść demo, nie bieżąca wiadomość.", opinion: "Już miałam wyrobić sobie opinię, ale to tylko przykład.", sources: [] } : { title: "Przykład wiadomości ze świata", fact: "Ta informacja została przygotowana wyłącznie do demonstracji.", opinion: "Nie będę udawać, że to najnowszy nagłówek.", sources: [] }; renderNews(); return; } refreshNews(); });
 function renderNews() { $("#news-title").textContent = `${news.title}${news.checkedAt ? ` · ${new Date(news.checkedAt).toLocaleString("pl-PL")}` : " · DEMO"}`; $("#news-fact").textContent = `Fakt: ${news.fact}`; $("#news-opinion").textContent = `Moja opinia: ${news.opinion}`; $("#news-sources").replaceChildren(...news.sources.map(source => { const link = document.createElement("a"); link.href = source.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = source.title || new URL(source.url).hostname; return link; })); triggerVisualEffect(effectForEvent("news"), { caption: false }); }
-$("#settings-toggle").addEventListener("click", () => { configureSettings(); renderResidents(); $("#settings-panel").classList.toggle("hidden"); }); $("#settings-close").addEventListener("click", () => $("#settings-panel").classList.add("hidden"));
+$("#settings-toggle").addEventListener("click", () => { if ($("#settings-panel").classList.contains("hidden")) openSettingsPanel(); else $("#settings-panel").classList.add("hidden"); }); $("#settings-close").addEventListener("click", () => $("#settings-panel").classList.add("hidden"));
 $("#resident-enroll")?.addEventListener("click", () => { const name = $("#resident-name").value.trim(); if (!name) return toast("Wpisz imię domownika."); if (typeof window.AndroidGateway?.enrollPerson !== "function") return toast("Dodawanie profilu wymaga aplikacji Android."); $("#resident-status").textContent = "Przygotowuję lokalne rozpoznawanie…"; window.AndroidGateway.enrollPerson(name); });
 $("#quiet-start").addEventListener("change", event => { settings.quietHours.start = event.target.value; saveSettings(); }); $("#quiet-end").addEventListener("change", event => { settings.quietHours.end = event.target.value; saveSettings(); });
 $("#captions-enabled").addEventListener("change", event => { settings.captionEnabled = event.target.checked; $("#caption").hidden = !settings.captionEnabled; saveSettings(); });
