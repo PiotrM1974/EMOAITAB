@@ -18,7 +18,7 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
     private var player: MediaPlayer? = null
     private var source: MediaDataSource? = null
 
-    fun speak(text: String, expression: String = "neutral", onStart: () -> Unit = {}, done: () -> Unit) {
+    fun speak(text: String, expression: String = "neutral", onStart: () -> Unit = {}, canPlay: () -> Boolean = { true }, done: () -> Unit) {
         stop()
         val request = generation
         worker.execute {
@@ -42,7 +42,19 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
                     player = MediaPlayer().apply {
                         setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                         setDataSource(data)
-                        setOnPreparedListener { if (request == generation) { onStart(); it.start() } }
+                        setOnPreparedListener {
+                            if (request == generation) {
+                                if (!canPlay()) { stop(); done(); return@setOnPreparedListener }
+                                onStart(); it.start()
+                                val guard = object : Runnable {
+                                    override fun run() {
+                                        if (request != generation) return
+                                        if (!canPlay()) { stop(); done() } else main.postDelayed(this, 500)
+                                    }
+                                }
+                                main.postDelayed(guard, 500)
+                            }
+                        }
                         setOnCompletionListener { stop(); done() }
                         setOnErrorListener { _, _, _ -> stop(); done(); true }
                         prepareAsync()
@@ -58,9 +70,20 @@ class OpenAiVoice(private val context: Context) : AutoCloseable {
         val tone = if (expression in listOf("sad", "annoyed"))
             "Temat jest poważny: mów spokojnie, ciepło i z empatią, bez żartobliwości ani przesady." else
             "Jesteś ISKRĄ: figlarną, sympatyczną domową towarzyszką. Głos lekko kreskówkowy, żywy, z uśmiechem, zabawną intonacją i odrobiną teatralności. Bez piskliwości, krzyku i przesadnego tempa."
-        val body = JSONObject().put("model", "gpt-4o-mini-tts").put("voice", "marin")
-            .put("input", text).put("response_format", "mp3")
-            .put("instructions", "Mów po polsku, z naturalnym polskim akcentem i wyraźną wymową. Czytaj dokładnie podany tekst, nic nie dodawaj. $tone")
+        val spoken = Regex("(-?\\d+(?:[,.]\\d+)?)\\s*°\\s*C").replace(text) { match ->
+            val number = match.groupValues[1]
+            val value = number.toDoubleOrNull()?.let { kotlin.math.abs(it).toInt() } ?: 0
+            val unit = when {
+                number.contains(',') || number.contains('.') -> "stopnia"
+                value == 1 -> "stopień"
+                value % 10 in 2..4 && value % 100 !in 12..14 -> "stopnie"
+                else -> "stopni"
+            }
+            "$number $unit Celsjusza"
+        }
+        val body = JSONObject().put("model", "gpt-4o-mini-tts").put("voice", "marin").put("speed", 1.12)
+            .put("input", spoken).put("response_format", "mp3")
+            .put("instructions", "Mów po polsku, z naturalnym polskim akcentem i wyraźną wymową, żwawo bez długich pauz. Temperatury czytaj z poprawną odmianą i słowem Celsjusza, nigdy celsjuszowych. Czytaj dokładnie podany tekst, nic nie dodawaj. $tone")
         val connection = URL("https://api.openai.com/v1/audio/speech").openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
