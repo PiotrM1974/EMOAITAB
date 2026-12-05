@@ -19,7 +19,7 @@ import java.util.List;
 /** Local, transactional person state and one-use entry events. Face images are never stored here. */
 public final class EntryPresenceStore extends SQLiteOpenHelper {
     private static final String DATABASE = "emoaitab-presence.db";
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final String FACE_KEY_ALIAS = "emoaitab.face.profiles.aes";
 
     public EntryPresenceStore(Context context) {
@@ -28,13 +28,14 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE people (person_id TEXT PRIMARY KEY NOT NULL, display_name TEXT NOT NULL, presence TEXT NOT NULL DEFAULT 'UNKNOWN', encrypted_embedding BLOB)");
+        db.execSQL("CREATE TABLE people (person_id TEXT PRIMARY KEY NOT NULL, display_name TEXT NOT NULL, presence TEXT NOT NULL DEFAULT 'UNKNOWN', encrypted_embedding BLOB, encrypted_voice BLOB)");
         db.execSQL("CREATE TABLE entry_events (entry_id TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL, direction TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at_ms INTEGER NOT NULL, greeting_state TEXT NOT NULL)");
         db.execSQL("CREATE INDEX entry_events_person_idx ON entry_events(person_id, created_at_ms)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE people ADD COLUMN encrypted_embedding BLOB");
+        if (oldVersion < 3) db.execSQL("ALTER TABLE people ADD COLUMN encrypted_voice BLOB");
     }
 
     public synchronized void savePerson(String personId, String displayName) {
@@ -68,7 +69,8 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            db.insertWithOnConflict("people", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            db.insertWithOnConflict("people", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+            db.update("people", values, "person_id=?", new String[]{personId});
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
@@ -80,6 +82,26 @@ public final class EntryPresenceStore extends SQLiteOpenHelper {
                 float[] embedding = cursor.isNull(3) ? null : decryptEmbedding(cursor.getBlob(3));
                 people.add(new PersonProfile(cursor.getString(0), cursor.getString(1), cursor.getString(2), embedding));
             }
+        }
+        return people;
+    }
+
+    public synchronized void saveVoice(String personId, float[] embedding) {
+        requireId(personId, "personId");
+        if (embedding == null || embedding.length != 128) throw new IllegalArgumentException("Invalid voice vector");
+        double norm=0;
+        for(float value:embedding) { if(!Float.isFinite(value)) throw new IllegalArgumentException("Invalid voice vector"); norm+=value*value; }
+        if(norm <= 0) throw new IllegalArgumentException("Empty voice vector");
+        ByteBuffer bytes=ByteBuffer.allocate(embedding.length*Float.BYTES);
+        for(float value:embedding) bytes.putFloat((float)(value/Math.sqrt(norm)));
+        ContentValues values=new ContentValues(); values.put("encrypted_voice",encrypt(bytes.array()));
+        if(getWritableDatabase().update("people",values,"person_id=?",new String[]{personId})!=1) throw new IllegalArgumentException("Unknown person");
+    }
+
+    public synchronized List<PersonProfile> getVoiceProfiles() {
+        List<PersonProfile> people=new ArrayList<>();
+        try(Cursor cursor=getReadableDatabase().query("people",new String[]{"person_id","display_name","presence","encrypted_voice"},"encrypted_voice IS NOT NULL",null,null,null,null)) {
+            while(cursor.moveToNext()) people.add(new PersonProfile(cursor.getString(0),cursor.getString(1),cursor.getString(2),decryptEmbedding(cursor.getBlob(3))));
         }
         return people;
     }
