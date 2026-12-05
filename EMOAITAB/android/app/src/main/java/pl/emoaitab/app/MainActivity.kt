@@ -73,6 +73,7 @@ class MainActivity : Activity() {
             when (intent?.action) {
                 IskraVoiceService.ACTION_STATE -> {
                     val state = intent.getStringExtra("state") ?: ""
+                    if (state == "transcription_error") announce("Nie udało mi się dokładnie usłyszeć polecenia. Powiedz ISKRA i powtórz je proszę.")
                     if (state == "wake" || state == "followup") {
                         lastConversationAt = System.currentTimeMillis()
                         ConversationFace.begin(); AndroidGateway().startPresenceMonitor()
@@ -218,7 +219,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Rozmowa po słowie ISKRA")
-            .setMessage("Polski model Vosk nasłuchuje lokalnie i wysyła do AI wyłącznie wypowiedź po wykryciu słowa „ISKRA”. Dźwięk z czuwania nie opuszcza tabletu.")
+            .setMessage("Polski model Vosk wykrywa ISKRA lokalnie. Po wywołaniu i w aktywnym oknie rozmowy dźwięk polecenia trafia do transkrypcji OpenAI. Czuwanie i nauka głosu pozostają lokalne.")
             .setNegativeButton("Nie teraz", null)
             .setPositiveButton("Włącz nasłuch") { _, _ -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE_REQUEST) }
             .show()
