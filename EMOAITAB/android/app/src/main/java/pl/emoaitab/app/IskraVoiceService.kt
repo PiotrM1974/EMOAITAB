@@ -211,6 +211,7 @@ class IskraVoiceService : Service(), RecognitionListener {
     }
 
     private fun activateWake() {
+        runCatching { YouTubePlayback.onWake(this) }
         wakeWindowUntil = SystemClock.elapsedRealtime() + WAKE_WINDOW_MS
         awaitingQuestion = true
         main.postDelayed({ if (awaitingQuestion && !questionPending && SystemClock.elapsedRealtime() >= wakeWindowUntil) stopConversation() }, WAKE_WINDOW_MS + 100)
