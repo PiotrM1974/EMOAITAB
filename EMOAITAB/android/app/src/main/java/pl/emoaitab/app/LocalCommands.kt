@@ -5,6 +5,7 @@ object LocalCommands {
     fun execute(text: String, tools: TabletTools): JSONObject? {
         val action = LocalCommandPolicy.action(text) ?: return null
         val answer = when (action) {
+            "identify_speaker" -> LocalCommandPolicy.identity(VoiceIdentity.currentName(), ConversationFace.current()?.name, VoiceIdentity.sampleTooShort())
             "introduce" -> LocalCommandPolicy.introduction(VoiceIdentity.current() != null)
             "youtube_close", "youtube_pause", "youtube_resume" -> {
                 val actionName = action.removePrefix("youtube_")
