@@ -10,7 +10,7 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 /** Private app database. Persisted across process restarts and APK updates. */
-class LocalAgenda(context: Context) : SQLiteOpenHelper(context, "iskra-agenda.db", null, 1) {
+class LocalAgenda(context: Context, databaseName: String = "iskra-agenda.db") : SQLiteOpenHelper(context, databaseName, null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE items(id TEXT PRIMARY KEY, request_id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, person_id TEXT, due_ms INTEGER, remind_ms INTEGER, notified INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX reminder_due ON items(kind,cancelled,notified,remind_ms)")
@@ -29,14 +29,23 @@ class LocalAgenda(context: Context) : SQLiteOpenHelper(context, "iskra-agenda.db
         writableDatabase.insertWithOnConflict("items", null, values, SQLiteDatabase.CONFLICT_IGNORE)
         readableDatabase.rawQuery("SELECT id FROM items WHERE request_id=?", arrayOf(requestId)).use { require(it.moveToFirst()); return it.getString(0) }
     }
-    fun items(selection: String, args: Array<String> = emptyArray()): JSONArray {
+    fun items(selection: String, args: Array<String> = emptyArray(), order: String = "COALESCE(due_ms,created_ms) ASC"): JSONArray {
         val output = JSONArray()
-        readableDatabase.query("items", arrayOf("id", "kind", "text", "person_id", "due_ms", "remind_ms"), selection, args, null, null, "COALESCE(due_ms,created_ms) ASC", "30").use { c ->
+        readableDatabase.query("items", arrayOf("id", "kind", "text", "person_id", "due_ms", "remind_ms"), selection, args, null, null, order, "30").use { c ->
             while (c.moveToNext()) output.put(JSONObject().put("id", c.getString(0)).put("kind", c.getString(1)).put("text", c.getString(2))
                 .put("person_id", if (c.isNull(3)) JSONObject.NULL else c.getString(3))
                 .put("due_at", if (c.isNull(4)) JSONObject.NULL else java.time.Instant.ofEpochMilli(c.getLong(4)).atZone(java.time.ZoneId.of("Europe/Warsaw")).toOffsetDateTime().toString()))
         }
         return output
+    }
+    fun find(kind: String, query: String): JSONArray {
+        require(kind == "note" || kind == "event")
+        val phrase = query.trim().take(200).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return items("kind=? AND cancelled=0 AND text LIKE ? ESCAPE '\\'", arrayOf(kind, "%$phrase%"), if (kind == "note") "created_ms DESC, rowid DESC" else "due_ms ASC, rowid ASC")
+    }
+    fun cancel(id: String, kind: String): Boolean {
+        require(kind in listOf("note", "event", "message"))
+        return writableDatabase.update("items", ContentValues().apply { put("cancelled", 1) }, "id=? AND kind=? AND cancelled=0", arrayOf(id, kind)) == 1
     }
     fun due(spoken: Boolean): JSONArray = items("kind='event' AND cancelled=0 AND ${if (spoken) "delivered" else "notified"}=0 AND remind_ms<=?", arrayOf(System.currentTimeMillis().toString()))
     fun messages(personId: String): JSONArray = items("kind='message' AND cancelled=0 AND delivered=0 AND person_id=?", arrayOf(personId))
