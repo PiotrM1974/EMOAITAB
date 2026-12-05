@@ -40,5 +40,5 @@ object ConversationFace {
         android.util.Log.i("IskraTiming", "ai_context session=$epoch face_known=${it != null} wake_to_context_ms=${SystemClock.elapsedRealtime()-startedAt}")
     }
     @Synchronized fun needsOffer(id: String) = active && id !in offered
-    @Synchronized fun offered(id: String) { if (current()?.id == id) { offered.add(id); MemoryDelivery.offer(id) } }
+    @Synchronized fun offered(id: String) { if (ConversationIdentityPolicy.canReadPrivate(VoiceIdentity.current()?.id, current()?.id, id)) { offered.add(id); MemoryDelivery.offer(id) } }
 }
