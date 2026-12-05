@@ -44,7 +44,7 @@ T02 wymaga weryfikacji HTTP/TLS na hoście oraz próby camera flow. T03–T10 s�
 
 **Bieżąca kompilacja.** `:app:assembleDebug` zakończyło się `BUILD SUCCESSFUL`. APK ma 138 433 703 bajty, SHA-256 `61C91A3E297DE803A62F2AE57266C3AE6532CF9C868314E91D571A00F0107A54`. `node --check` dla `app.mjs`, `service/src/server.mjs` i `service/src/responses.mjs` nie zgłosił błędów. Kompilacja Kotlin raportuje ostrzeżenia o przestarzałych API Androida, bez błędów. To wariant debug; nie zainstalowano go na tablecie i nie ma jeszcze podpisu wydaniowego.
 
-**GitHub.** Źródła i dokumentację (56 plików) zsynchronizowano na `main` w commicie `232650279db245b7741c5642eaf8b1f91e553051`. Pominięto lokalny plik SDK, pobrane modele i wygenerowany APK.
+**GitHub.** Źródła i dokumentację (56 plików) zsynchronizowano na `main`. Drzewo źródeł i główny `.gitignore` naprawiono w commicie `d66d0bbf9865adbe40fd1ab441fa4eda0890914e`; ten wpis stanu zapisano w commicie `2be1ace1253828d07ceaff9193b4ebe62b0210e8`. Pominięto lokalny plik SDK, pobrane modele i wygenerowany APK.
 
 **Następne kroki.** Na A9 sprawdzić orientację, pogodę, mimikę, animacje, zużycie zasobów, uprawnienia kamery/mikrofonu, wakeword, przejście przez drzwi i ciszę nocną. Po kalibracji progu wejścia przygotować podpisany wariant instalacyjny. Sama udana kompilacja nie potwierdza jeszcze poprawnego działania na urządzeniu.
 
