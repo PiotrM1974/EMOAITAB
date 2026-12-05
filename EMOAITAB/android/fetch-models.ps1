@@ -23,3 +23,6 @@ Get-VerifiedModel "face_detection_yunet_2023mar.onnx" `
 Get-VerifiedModel "face_recognition_sface_2021dec.onnx" `
     "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" `
     "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+Get-VerifiedModel "vosk-model-spk-0.4.zip" `
+    "https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip" `
+    "a74d8f51144484813e16af689bb0f916b7a111e2347f467c4933c1166097b5a7"
